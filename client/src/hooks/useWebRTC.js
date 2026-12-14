@@ -1,301 +1,389 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { createElement, useCallback, useEffect, useRef, useState } from "react";
+import { Room, RoomEvent, Track } from "livekit-client";
 import { socket } from "../config/socket";
 import toast from "react-hot-toast";
 
-const ICE_SERVERS = {
-    iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" },
-        { urls: "stun:stun2.l.google.com:19302" },
-    ],
-};
-
-export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true) => {
-    const [localStream, setLocalStream] = useState(null);
-    const [remoteUsers, setRemoteUsers] = useState([]); // Array of { socketId, userId, userName, stream, audioEnabled, videoEnabled }
+export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true, getToken) => {
+    const [localVideoTrack, setLocalVideoTrack] = useState(null);
+    const [localAudioTrack, setLocalAudioTrack] = useState(null);
+    const [localScreenShareTrack, setLocalScreenShareTrack] = useState(null);
+    const [remoteUsers, setRemoteUsers] = useState([]);
     const [audioEnabled, setAudioEnabled] = useState(true);
     const [videoEnabled, setVideoEnabled] = useState(true);
+    const [screenShareEnabled, setScreenShareEnabled] = useState(false);
+    const [audioLocked, setAudioLocked] = useState(false);
+    const [videoLocked, setVideoLocked] = useState(false);
+    const [raisedHands, setRaisedHands] = useState([]);
+    const [reactions, setReactions] = useState([]);
 
-    const peersRef = useRef(new Map()); // socketId -> RTCPeerConnection
-    const localStreamRef = useRef(null);
+    const roomRef = useRef(null);
+    const connectingRef = useRef(false);
 
-    // Initialize local media stream
-    const initLocalStream = useCallback(async () => {
-        try {
-            const stream = await navigator.mediaDevices.getUserMedia({
-                video: true,
-                audio: true,
-            });
-            localStreamRef.current = stream;
-            setLocalStream(stream);
-            return stream;
-        } catch (error) {
-            toast.error("Could not access camera/microphone");
-            console.error("Media devices access error:", error);
-            // Fallback: try audio only
-            try {
-                const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                localStreamRef.current = audioStream;
-                setLocalStream(audioStream);
-                setVideoEnabled(false);
-                return audioStream;
-            } catch (err) {
-                console.error("Audio-only fallback error:", err);
-                return null;
-            }
-        }
-    }, []);
+    const refreshRemoteUsers = useCallback(() => {
+        const room = roomRef.current;
+        if (!room) return;
 
-    // Create RTCPeerConnection for a target socket
-    const createPeerConnection = useCallback((targetSocketId, targetUser) => {
-        if (peersRef.current.has(targetSocketId)) {
-            return peersRef.current.get(targetSocketId);
-        }
+        setRemoteUsers((previous) => {
+            const previousByIdentity = new Map(
+                previous.map((participant) => [participant.userId, participant]),
+            );
 
-        const peer = new RTCPeerConnection(ICE_SERVERS);
-
-        // Add local tracks to peer connection
-        if (localStreamRef.current) {
-            localStreamRef.current.getTracks().forEach((track) => {
-                peer.addTrack(track, localStreamRef.current);
-            });
-        }
-
-        // Handle ICE candidates
-        peer.onicecandidate = (event) => {
-            if (event.candidate) {
-                socket.emit("ice-candidate", {
-                    targetSocketId,
-                    senderSocketId: socket.id,
-                    candidate: event.candidate,
-                });
-            }
-        };
-
-        // Handle incoming remote stream tracks
-        peer.ontrack = (event) => {
-            const remoteStream = event.streams[0];
-            setRemoteUsers((prev) => {
-                const existingIndex = prev.findIndex((u) => u.socketId === targetSocketId);
-                if (existingIndex > -1) {
-                    const updated = [...prev];
-                    updated[existingIndex] = {
-                        ...updated[existingIndex],
-                        stream: remoteStream,
-                    };
-                    return updated;
-                } else {
-                    return [
-                        ...prev,
-                        {
-                            socketId: targetSocketId,
-                            userId: targetUser?.userId,
-                            userName: targetUser?.userName || "Participant",
-                            stream: remoteStream,
-                            audioEnabled: targetUser?.audioEnabled ?? true,
-                            videoEnabled: targetUser?.videoEnabled ?? true,
-                        },
-                    ];
+            return Array.from(room.remoteParticipants.values()).map((participant) => {
+                let metadata = {};
+                try {
+                    metadata = JSON.parse(participant.metadata || "{}");
+                } catch {
+                    metadata = {};
                 }
-            });
-        };
 
-        peersRef.current.set(targetSocketId, peer);
-        return peer;
+                const identityParts = participant.identity.split(":");
+                const socketId = metadata.socketId || identityParts[identityParts.length - 1];
+                const previousParticipant = previousByIdentity.get(metadata.userId || participant.identity);
+                const cameraPublication = participant.getTrackPublication(Track.Source.Camera);
+                const screenPublication = participant.getTrackPublication(Track.Source.ScreenShare);
+                const microphonePublication = participant.getTrackPublication(Track.Source.Microphone);
+
+                return {
+                    socketId,
+                    userId: metadata.userId || participant.identity,
+                    userName: participant.name || metadata.userName || "Participant",
+                    videoTrack: cameraPublication?.track || null,
+                    audioTrack: microphonePublication?.track || null,
+                    screenShareTrack: screenPublication?.track || null,
+                    audioEnabled: previousParticipant?.audioEnabled ?? !microphonePublication?.muted,
+                    videoEnabled: previousParticipant?.videoEnabled ?? !cameraPublication?.muted,
+                    screenShareEnabled: Boolean(screenPublication),
+                    audioLocked: previousParticipant?.audioLocked ?? false,
+                    videoLocked: previousParticipant?.videoLocked ?? false,
+                };
+            });
+        });
     }, []);
 
-    // Main WebRTC & Socket signaling setup effect
+    const refreshLocalTracks = useCallback(() => {
+        const room = roomRef.current;
+        if (!room) return;
+
+        const cameraPublication = room.localParticipant.getTrackPublication(Track.Source.Camera);
+        const microphonePublication = room.localParticipant.getTrackPublication(Track.Source.Microphone);
+        const screenPublication = room.localParticipant.getTrackPublication(Track.Source.ScreenShare);
+
+        setLocalVideoTrack(cameraPublication?.track || null);
+        setLocalAudioTrack(microphonePublication?.track || null);
+        setLocalScreenShareTrack(screenPublication?.track || null);
+        setScreenShareEnabled(Boolean(screenPublication));
+        setAudioEnabled(room.localParticipant.isMicrophoneEnabled);
+        setVideoEnabled(room.localParticipant.isCameraEnabled);
+    }, []);
+
     useEffect(() => {
-        if (!roomId || !user || !enabled) return;
+        if (!roomId || !user?.id || !enabled) return;
 
         let isMounted = true;
+        const handlers = {};
+        const reactionTimers = new Set();
 
-        const startSession = async () => {
-            const stream = await initLocalStream();
+        const connectToLiveKit = async ({ url, token }) => {
+            if (!isMounted || !url || !token || connectingRef.current || roomRef.current) return;
+            connectingRef.current = true;
 
-            if (!isMounted) return;
-
-            if (!socket.connected) {
-                socket.connect();
-            }
-
-            // Emit join room
-            socket.emit("join-room", {
-                roomId,
-                user,
-                audioEnabled: true,
-                videoEnabled: true,
-            });
-
-            // 1. Receive all existing users in room
-            socket.on("all-users", (existingUsers) => {
-                existingUsers.forEach((existingUser) => {
-                    const peer = createPeerConnection(existingUser.socketId, existingUser);
-
-                    // Create offer to existing user
-                    peer.createOffer()
-                        .then((offer) => peer.setLocalDescription(offer))
-                        .then(() => {
-                            socket.emit("offer", {
-                                targetSocketId: existingUser.socketId,
-                                callerSocketId: socket.id,
-                                sdp: peer.localDescription,
-                            });
-                        })
-                        .catch((err) => console.error("Error creating offer:", err));
+            try {
+                const room = new Room({
+                    adaptiveStream: true,
+                    dynacast: true,
                 });
-            });
+                roomRef.current = room;
 
-            // 2. Someone new joined -> add to state
-            socket.on("user-joined", (newUser) => {
-                toast(`${newUser.userName} joined the meeting`, { icon: "👋" });
-                createPeerConnection(newUser.socketId, newUser);
-            });
+                room.on(RoomEvent.TrackSubscribed, refreshRemoteUsers);
+                room.on(RoomEvent.TrackUnsubscribed, refreshRemoteUsers);
+                room.on(RoomEvent.TrackPublished, refreshRemoteUsers);
+                room.on(RoomEvent.TrackUnpublished, refreshRemoteUsers);
+                room.on(RoomEvent.ParticipantConnected, refreshRemoteUsers);
+                room.on(RoomEvent.ParticipantDisconnected, refreshRemoteUsers);
+                room.on(RoomEvent.TrackMuted, refreshRemoteUsers);
+                room.on(RoomEvent.TrackUnmuted, refreshRemoteUsers);
+                room.on(RoomEvent.LocalTrackPublished, refreshLocalTracks);
+                room.on(RoomEvent.LocalTrackUnpublished, refreshLocalTracks);
+                room.on(RoomEvent.Disconnected, () => {
+                    if (isMounted) {
+                        setRemoteUsers([]);
+                        setLocalVideoTrack(null);
+                        setLocalAudioTrack(null);
+                        setLocalScreenShareTrack(null);
+                        setScreenShareEnabled(false);
+                    }
+                });
 
-            // 3. Receive offer from caller
-            socket.on("offer", async ({ callerSocketId, sdp, callerUser }) => {
-                const peer = createPeerConnection(callerSocketId, callerUser);
+                await room.connect(url, token);
+
                 try {
-                    await peer.setRemoteDescription(new RTCSessionDescription(sdp));
-                    const answer = await peer.createAnswer();
-                    await peer.setLocalDescription(answer);
-
-                    socket.emit("answer", {
-                        targetSocketId: callerSocketId,
-                        responderSocketId: socket.id,
-                        sdp: peer.localDescription,
-                    });
-                } catch (err) {
-                    console.error("Error handling offer:", err);
-                }
-            });
-
-            // 4. Receive answer from responder
-            socket.on("answer", async ({ responderSocketId, sdp }) => {
-                const peer = peersRef.current.get(responderSocketId);
-                if (peer) {
+                    await room.localParticipant.enableCameraAndMicrophone();
+                } catch (error) {
+                    console.error("Camera/microphone setup failed:", error);
                     try {
-                        await peer.setRemoteDescription(new RTCSessionDescription(sdp));
-                    } catch (err) {
-                        console.error("Error setting remote description from answer:", err);
+                        await room.localParticipant.setMicrophoneEnabled(true);
+                        await room.localParticipant.setCameraEnabled(false);
+                        setVideoEnabled(false);
+                    } catch (audioError) {
+                        console.error("Microphone fallback failed:", audioError);
+                        toast.error("Could not access camera or microphone.");
                     }
                 }
-            });
 
-            // 5. Receive ICE candidate
-            socket.on("ice-candidate", async ({ senderSocketId, candidate }) => {
-                const peer = peersRef.current.get(senderSocketId);
-                if (peer && candidate) {
-                    try {
-                        await peer.addIceCandidate(new RTCIceCandidate(candidate));
-                    } catch (err) {
-                        console.error("Error adding ICE candidate:", err);
-                    }
-                }
-            });
-
-            // 6. Handle peer audio toggle
-            socket.on("user-toggled-audio", ({ socketId, audioEnabled }) => {
-                setRemoteUsers((prev) => prev.map((u) => (u.socketId === socketId ? { ...u, audioEnabled } : u)));
-            });
-
-            // 7. Handle peer video toggle
-            socket.on("user-toggled-video", ({ socketId, videoEnabled }) => {
-                setRemoteUsers((prev) => prev.map((u) => (u.socketId === socketId ? { ...u, videoEnabled } : u)));
-            });
-
-            // 8. Handle peer left
-            socket.on("user-left", ({ socketId, user: leftUser }) => {
-                if (leftUser) {
-                    toast(`${leftUser.userName} left the meeting`);
-                }
-                const peer = peersRef.current.get(socketId);
-                if (peer) {
-                    peer.close();
-                    peersRef.current.delete(socketId);
-                }
-                setRemoteUsers((prev) => prev.filter((u) => u.socketId !== socketId));
-            });
-
-            // 9. Handle meeting ended by host
-            socket.on("meeting-ended", ({ message }) => {
-                toast.error(message || "This meeting has ended");
-                if (onMeetingEnded) {
-                    onMeetingEnded(message);
-                }
-            });
+                refreshLocalTracks();
+            } catch (error) {
+                console.error("LiveKit connection error:", error);
+                toast.error("Could not connect to meeting media.");
+                roomRef.current = null;
+            } finally {
+                connectingRef.current = false;
+            }
         };
 
-        startSession();
+        handlers.livekitToken = (payload) => {
+            connectToLiveKit(payload);
+        };
+        socket.on("livekit-token", handlers.livekitToken);
 
-        // Cleanup on leave/unmount
+        handlers.allUsers = (existingUsers) => {
+            const existingHands = existingUsers
+                .filter((existingUser) => existingUser.raisedHand)
+                .map(({ socketId, userId, userName }) => ({ socketId, userId, userName }));
+            setRaisedHands(existingHands);
+        };
+        socket.on("all-users", handlers.allUsers);
+
+        handlers.userJoined = (newUser) => {
+            toast(`${newUser.userName} joined the meeting`, { icon: "👋" });
+            if (newUser.raisedHand) {
+                setRaisedHands((current) => current.some((hand) => hand.socketId === newUser.socketId)
+                    ? current
+                    : [...current, { socketId: newUser.socketId, userId: newUser.userId, userName: newUser.userName }]);
+            }
+        };
+        socket.on("user-joined", handlers.userJoined);
+
+        handlers.audioToggled = ({ socketId, audioEnabled: enabledForUser, audioLocked: lockedForUser }) => {
+            setRemoteUsers((current) => current.map((participant) =>
+                participant.socketId === socketId
+                    ? { ...participant, audioEnabled: enabledForUser, audioLocked: lockedForUser }
+                    : participant));
+        };
+        socket.on("user-toggled-audio", handlers.audioToggled);
+
+        handlers.videoToggled = ({ socketId, videoEnabled: enabledForUser, videoLocked: lockedForUser }) => {
+            setRemoteUsers((current) => current.map((participant) =>
+                participant.socketId === socketId
+                    ? { ...participant, videoEnabled: enabledForUser, videoLocked: lockedForUser }
+                    : participant));
+        };
+        socket.on("user-toggled-video", handlers.videoToggled);
+
+        handlers.userLeft = ({ user: leftUser }) => {
+            if (leftUser) toast(`${leftUser.userName} left the meeting`);
+        };
+        socket.on("user-left", handlers.userLeft);
+
+        handlers.handRaised = ({ socketId, userId, userName, raised }) => {
+            if (raised) {
+                toast.custom((toastItem) => createElement(
+                    "div",
+                    {
+                        role: "status",
+                        "aria-live": "polite",
+                        className: `flex min-w-72 items-center gap-3 rounded-xl border border-white/10 bg-slate-900/95 px-4 py-3 text-white shadow-2xl ${toastItem.visible ? "animate-in fade-in slide-in-from-top-2" : "opacity-0"}`,
+                    },
+                    createElement("span", { className: "text-xl", "aria-hidden": true }, String.fromCodePoint(0x1f44b)),
+                    createElement("div", { className: "min-w-0 flex-1" },
+                        createElement("p", { className: "truncate text-sm font-semibold" }, userName || "A participant"),
+                        createElement("p", { className: "text-xs text-slate-300" }, "raised their hand")),
+                    createElement("button", {
+                        type: "button",
+                        onClick: () => toast.dismiss(toastItem.id),
+                        "aria-label": "Dismiss hand raise notification",
+                        className: "rounded-md px-2 py-1 text-slate-300 hover:bg-white/10 hover:text-white",
+                    }, String.fromCodePoint(0x00d7)),
+                ), { duration: 5000, position: "top-center" });
+            }
+            setRaisedHands((current) => raised
+                ? (current.some((hand) => hand.socketId === socketId)
+                    ? current
+                    : [...current, { socketId, userId, userName }])
+                : current.filter((hand) => hand.socketId !== socketId));
+        };
+        socket.on("hand-raised", handlers.handRaised);
+
+        handlers.meetingReaction = (reaction) => {
+            const id = `${reaction.socketId}-${reaction.createdAt}`;
+            setReactions((current) => [...current, { ...reaction, id }]);
+            const timer = setTimeout(() => {
+                setReactions((current) => current.filter((item) => item.id !== id));
+                reactionTimers.delete(timer);
+            }, 4000);
+            reactionTimers.add(timer);
+        };
+        socket.on("meeting-reaction", handlers.meetingReaction);
+
+        handlers.moderationApplied = async ({ action }) => {
+            if (action === "mute-audio") {
+                setAudioLocked(true);
+                await roomRef.current?.localParticipant.setMicrophoneEnabled(false);
+                setAudioEnabled(false);
+                toast("The host muted your microphone.");
+            } else if (action === "disable-video") {
+                setVideoLocked(true);
+                await roomRef.current?.localParticipant.setCameraEnabled(false);
+                setVideoEnabled(false);
+                toast("The host turned off your camera.");
+            } else if (action === "allow-audio") {
+                setAudioLocked(false);
+                toast("The host allowed you to turn on your microphone.");
+            } else if (action === "allow-video") {
+                setVideoLocked(false);
+                toast("The host allowed you to turn on your camera.");
+            }
+        };
+        socket.on("moderation-applied", handlers.moderationApplied);
+
+        handlers.participantRemoved = ({ message }) => {
+            toast.error(message || "You were removed from this meeting.");
+            onMeetingEnded?.(message);
+        };
+        socket.on("participant-removed", handlers.participantRemoved);
+
+        handlers.meetingEnded = ({ message }) => {
+            toast.error(message || "This meeting has ended");
+            onMeetingEnded?.(message);
+        };
+        socket.on("meeting-ended", handlers.meetingEnded);
+
+        handlers.meetingActionError = ({ message }) => {
+            toast.error(message || "This meeting action could not be completed.");
+        };
+        socket.on("meeting-action-error", handlers.meetingActionError);
+
+        handlers.connectError = (error) => {
+            toast.error(error.message === "Authentication failed" || error.message === "Authentication required"
+                ? "Your session could not be verified. Please sign in again."
+                : "Could not connect to the meeting. Please try again.");
+        };
+        socket.on("connect_error", handlers.connectError);
+
+        handlers.joinRoom = () => socket.emit("join-room", {
+            roomId,
+            audioEnabled: roomRef.current?.localParticipant.isMicrophoneEnabled ?? true,
+            videoEnabled: roomRef.current?.localParticipant.isCameraEnabled ?? true,
+        });
+        socket.on("connect", handlers.joinRoom);
+        socket.auth = (callback) => {
+            getToken()
+                .then((token) => callback({ token }))
+                .catch(() => callback({}));
+        };
+
+        if (socket.connected) {
+            handlers.joinRoom();
+        } else {
+            socket.connect();
+        }
+
         return () => {
             isMounted = false;
+            roomRef.current?.disconnect();
+            roomRef.current = null;
+            connectingRef.current = false;
+            reactionTimers.forEach(clearTimeout);
+            reactionTimers.clear();
+            setRaisedHands([]);
+            setReactions([]);
 
-            // Stop local tracks
-            if (localStreamRef.current) {
-                localStreamRef.current.getTracks().forEach((track) => track.stop());
-            }
-
-            // Close all peer connections
-            peersRef.current.forEach((peer) => peer.close());
-            peersRef.current.clear();
-
-            // Off socket listeners
-            socket.off("all-users");
-            socket.off("user-joined");
-            socket.off("offer");
-            socket.off("answer");
-            socket.off("ice-candidate");
-            socket.off("user-toggled-audio");
-            socket.off("user-toggled-video");
-            socket.off("user-left");
-            socket.off("meeting-ended");
-
+            socket.off("livekit-token", handlers.livekitToken);
+            socket.off("all-users", handlers.allUsers);
+            socket.off("user-joined", handlers.userJoined);
+            socket.off("user-toggled-audio", handlers.audioToggled);
+            socket.off("user-toggled-video", handlers.videoToggled);
+            socket.off("user-left", handlers.userLeft);
+            socket.off("hand-raised", handlers.handRaised);
+            socket.off("meeting-reaction", handlers.meetingReaction);
+            socket.off("moderation-applied", handlers.moderationApplied);
+            socket.off("participant-removed", handlers.participantRemoved);
+            socket.off("meeting-ended", handlers.meetingEnded);
+            socket.off("meeting-action-error", handlers.meetingActionError);
+            socket.off("connect_error", handlers.connectError);
+            socket.off("connect", handlers.joinRoom);
             socket.disconnect();
+            socket.auth = {};
         };
-    }, [roomId, user?.id, enabled, createPeerConnection, initLocalStream, onMeetingEnded]);
+    }, [roomId, user?.id, enabled, getToken, onMeetingEnded, refreshLocalTracks, refreshRemoteUsers]);
 
-    // Toggle local mic
-    const toggleAudio = () => {
-        if (localStreamRef.current) {
-            const audioTrack = localStreamRef.current.getAudioTracks()[0];
-            if (audioTrack) {
-                const newState = !audioEnabled;
-                audioTrack.enabled = newState;
-                setAudioEnabled(newState);
-                socket.emit("toggle-audio", { roomId, audioEnabled: newState });
+    const toggleAudio = async () => {
+        if (audioLocked) return;
+        const nextState = !audioEnabled;
+        await roomRef.current?.localParticipant.setMicrophoneEnabled(nextState);
+        setAudioEnabled(nextState);
+        socket.emit("toggle-audio", { roomId, audioEnabled: nextState });
+    };
+
+    const toggleVideo = async () => {
+        if (videoLocked) return;
+        const nextState = !videoEnabled;
+        await roomRef.current?.localParticipant.setCameraEnabled(nextState);
+        setVideoEnabled(nextState);
+        socket.emit("toggle-video", { roomId, videoEnabled: nextState });
+    };
+
+    const toggleScreenShare = async () => {
+        if (!roomRef.current) {
+            toast.error("Meeting media is not ready yet.");
+            return;
+        }
+
+        try {
+            await roomRef.current.localParticipant.setScreenShareEnabled(!screenShareEnabled);
+            refreshLocalTracks();
+        } catch (error) {
+            console.error("Screen sharing error:", error);
+            if (error?.name !== "NotAllowedError") {
+                toast.error("Could not start screen sharing.");
             }
         }
     };
 
-    // Toggle local camera
-    const toggleVideo = () => {
-        if (localStreamRef.current) {
-            const videoTrack = localStreamRef.current.getVideoTracks()[0];
-            if (videoTrack) {
-                const newState = !videoEnabled;
-                videoTrack.enabled = newState;
-                setVideoEnabled(newState);
-                socket.emit("toggle-video", { roomId, videoEnabled: newState });
-            }
-        }
+    const toggleRaisedHand = () => {
+        socket.emit("raise-hand", {
+            roomId,
+            raised: !raisedHands.some((hand) => hand.socketId === socket.id),
+        });
     };
 
-    // End meeting for everyone (Host action)
+    const sendReaction = (emoji) => socket.emit("send-reaction", { roomId, emoji });
+    const moderateParticipant = (targetSocketId, action) => {
+        socket.emit("moderate-participant", { roomId, targetSocketId, action });
+    };
+
     const endMeeting = useCallback(() => {
-        if (roomId) {
-            socket.emit("end-meeting", { roomId });
-        }
+        if (roomId) socket.emit("end-meeting", { roomId });
     }, [roomId]);
 
     return {
-        localStream,
+        localStream: null,
+        localVideoTrack,
+        localAudioTrack,
+        localScreenShareTrack,
         remoteUsers,
         audioEnabled,
         videoEnabled,
+        screenShareEnabled,
+        audioLocked,
+        videoLocked,
+        raisedHands,
+        reactions,
+        toggleRaisedHand,
+        sendReaction,
+        moderateParticipant,
         toggleAudio,
         toggleVideo,
+        toggleScreenShare,
         endMeeting,
     };
 };
