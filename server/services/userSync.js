@@ -13,5 +13,6 @@ export async function upsertUser({ id, name, email, image }) {
             email = EXCLUDED.email,
             image = EXCLUDED.image,
             updated_at = NOW()
+        WHERE users.deleted_at IS NULL
     `;
 }
