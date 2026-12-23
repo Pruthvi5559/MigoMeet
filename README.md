@@ -40,8 +40,8 @@ The project is intended for people who want a straightforward way to start or jo
 
 ### Communication and history
 
-- Establish peer-to-peer media connections using browser WebRTC APIs.
-- Exchange WebRTC signaling through Socket.IO.
+- Publish camera, microphone and screen tracks through LiveKit.
+- Exchange room presence, moderation and chat through Socket.IO.
 - Send real-time chat messages; meeting messages are stored in the database.
 - Review meeting sessions, participants, and chat history.
 
@@ -59,14 +59,14 @@ The project is intended for people who want a straightforward way to start or jo
 | Frontend | React, Vite, Tailwind CSS, React Router |
 | Backend | Node.js, Express |
 | Real-time communication | Socket.IO |
-| Audio/video | WebRTC browser APIs |
+| Audio/video | LiveKit and WebRTC |
 | Database | PostgreSQL through Neon’s serverless driver |
 | Authentication | Clerk |
 | Development tools | npm, Oxlint, Nodemon |
 
 ## Architecture
 
-The React client uses Clerk for sign-in and sends HTTP requests to the Express API. The API initializes the PostgreSQL schema and reads and writes meeting, participant, and message records. Socket.IO relays room events and WebRTC signaling; media streams are negotiated between browsers using WebRTC.
+The React client uses Clerk for sign-in and sends HTTP requests to the Express API. The API initializes the PostgreSQL schema and reads and writes meeting, participant, and message records. Socket.IO relays room events and delivers room-scoped tokens. LiveKit manages WebRTC signaling and media. See [architecture](docs/ARCHITECTURE.md) and [verification](docs/TESTING.md).
 
 ```mermaid
 flowchart LR
@@ -75,16 +75,16 @@ flowchart LR
     API["Express API"]
     Socket["Socket.IO server"]
     DB["Neon PostgreSQL"]
-    Peer["Other meeting participants"]
+    Peer["LiveKit"]
     STUN["Public STUN servers"]
 
     Browser <-->|"Sign-in and session"| Clerk
     Browser -->|"HTTP requests"| API
     API <-->|"Meeting, user, participant, and message data"| DB
     API -->|"Clerk middleware and webhook verification"| Clerk
-    Browser <-->|"Room events and WebRTC signaling"| Socket
+    Browser <-->|"Room events and media tokens"| Socket
     Socket <-->|"Meeting and chat persistence"| DB
-    Browser <-->|"Peer-to-peer media via WebRTC"| Peer
+    Browser <-->|"WebRTC media"| Peer
     Browser -.->|"ICE discovery"| STUN
 ```
 
@@ -113,7 +113,7 @@ MigoMeet/
     ├── scripts/                # Clerk user synchronization script
     ├── services/               # User synchronization logic
     ├── server.js               # Express and Socket.IO server setup
-    └── socket.js               # Meeting events and WebRTC signaling
+    └── socket.js               # Meeting events and media tokens
 ```
 
 ## Installation and Setup
@@ -153,7 +153,9 @@ For local development, set the client API URL to `http://localhost:3000` and all
 
 ### Set up the database
 
-Set `DATABASE_URL` to your Neon PostgreSQL connection string. On startup, the application creates the `users`, `meetings`, `meeting_participants`, and `meeting_messages` tables if they do not already exist.
+Set `DATABASE_URL` to your Neon PostgreSQL connection string. On startup, the application creates the `users`, `meetings`, `meeting_participants`, `meeting_messages`, `meeting_message_reactions`, `meeting_seats`, and `meeting_signals` tables if they do not already exist.
+
+Deploy the client and API together. All API replicas must share the database and LiveKit project. The API requires network access to the LiveKit RoomService endpoint and permissions to administer participants and delete rooms. Route polling requests for each Socket.IO connection to the same replica or use WebSocket transport. See [deployment checks](docs/KNOWN_LIMITATIONS.md).
 
 ### Start the application
 
@@ -182,6 +184,7 @@ Vite prints the client URL when it starts. The backend defaults to `http://local
 | `ORIGINS` | Server | Yes for separate client hosting | Comma-separated browser origins permitted by CORS and Socket.IO. |
 | `CLERK_PUBLISHABLE_KEY` | Server | Yes for Clerk server integration | Clerk publishable key used by the server-side Clerk SDK. |
 | `CLERK_SECRET_KEY` | Server | Yes for Clerk server integration | Clerk server secret key. Keep it private. |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Server | Yes | LiveKit room endpoint and token signing credentials. |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | Server | Yes for webhook verification | Secret used to verify Clerk webhook requests. |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Client | Yes | Clerk publishable key; the client throws an error when it is missing. |
 | `VITE_BASE_URL` | Client | Yes | Base URL used by the API and Socket.IO clients. Socket.IO defaults to `http://localhost:3000` if it is omitted. |
@@ -205,8 +208,8 @@ All `/api/meetings` endpoints below are protected by Clerk authentication and ex
 | `GET` | `/` | Check that the API is running. | None | None |
 | `POST` | `/api/meetings` | Create a meeting. Accepts an optional JSON `title`. | `{ "title": "Project sync" }` | Clerk |
 | `GET` | `/api/meetings/stats` | Get the current user’s plan and meeting statistics. | None | Clerk |
-| `GET` | `/api/meetings/sessions` | List sessions hosted by or attended by the current user, including participants and messages. | None | Clerk |
-| `GET` | `/api/meetings/sessions/:id` | Get details for a session accessible to the current user. `:id` is the meeting code. | None | Clerk |
+| `GET` | `/api/meetings/sessions` | List up to 20 session summaries with participant and message counts. Pass the returned nextBefore as the before query for older results. | None | Clerk |
+| `GET` | `/api/meetings/sessions/:id` | Get participants and the latest 50 messages. Use before=nextBefore for older messages. `:id` is the meeting code. | None | Clerk |
 | `GET` | `/api/meetings/:meetingId` | Look up a meeting by code and check whether it is active. | `:meetingId` is the meeting code. | Clerk |
 | `POST` | `/api/clerk` | Receive Clerk user webhooks for `user.created`, `user.updated`, and `user.deleted`. | Clerk webhook JSON payload | Clerk webhook signature |
 
