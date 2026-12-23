@@ -6,7 +6,8 @@ import ProtectedLayout from './components/ProtectedLayout'
 import Dashboard from './pages/Dashboard'
 import { Sessions } from './pages/Sessions'
 import { Pricing } from './pages/Pricing'
-import MeetingRoom from './pages/MeetingRoom'
+import Loader from './components/Loader'
+const MeetingRoom = React.lazy(() => import('./pages/MeetingRoom'))
 import Login from './pages/Login'
 
 const App = () => {
@@ -27,7 +28,7 @@ const App = () => {
             <Route path='/sessions' element={ <Sessions /> }/>
             <Route path='/pricing' element={ <Pricing /> }/>
           </Route>
-          <Route path='/meeting/:meetingId' element={ <MeetingRoom /> }/>
+          <Route path='/meeting/:meetingId' element={ <React.Suspense fallback={<Loader />}><MeetingRoom /></React.Suspense> }/>
         </Route>
 
         {/**Other Routes */}

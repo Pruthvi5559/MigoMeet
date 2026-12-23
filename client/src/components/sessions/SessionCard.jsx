@@ -16,10 +16,10 @@ const SessionCard = ({ session, onOpenDetails, onRejoin }) => {
                 px-2.5 py-1 rounded-md'>ID: {session.meetingId}</span>
 
                 <span className={`text-xs font-semibold px-2.5 py-1 rounded-full flex
-                    items-center gap-1.5 ${isEnded ? "bg-slate-500/5 text-slate-500" : 
+                    items-center gap-1.5 ${isEnded ? "bg-slate-500/5 text-slate-500" :
                         "bg-emerald-500/5 text-emerald-500"}`}>
                     <span className={`size-1.25 rounded-full ${isEnded ? "bg-slate-400" : "bg-emerald-500"}`} />
-                 
+
                     {isEnded ? "Ended" : "Active"}
                 </span>
             </div>
@@ -43,14 +43,14 @@ const SessionCard = ({ session, onOpenDetails, onRejoin }) => {
             <div className='flex items-center gap-2 text-xs bg-slate-500/5 p-2.5 rounded-xl'>
                 <UsersIcon className='w-4 h-4 text-primary' />
                 <span>
-                    <strong className='font-semibold text-slate-900'>{session.participants?.length || 0}</strong> Participants
+                    <strong className='font-semibold text-slate-900'>{session.participantCount ?? 0}</strong> Participants
                 </span>
             </div>
 
             <div className='flex items-center gap-2 text-xs bg-slate-500/5 p-2.5 rounded-xl'>
                 <MessageSquareIcon className='w-4 h-4 text-primary' />
                 <span>
-                    <strong className='font-semibold text-slate-900'>{session.messages?.length || 0}</strong> Messages
+                    <strong className='font-semibold text-slate-900'>{session.messageCount ?? 0}</strong> Messages
                 </span>
             </div>
         </div>
@@ -71,7 +71,7 @@ const SessionCard = ({ session, onOpenDetails, onRejoin }) => {
                 </button>
             )}
         </div>
-        
+
     </div>
   )
 }

@@ -39,6 +39,7 @@ const SessionParticipantsTab = ({participants = [], host}) => {
                         Joined: {new Date(p.joinedAt).toLocaleTimeString([], {
                             hour: "2-digit", minute: "2-digit"
                         })}
+                        {p.leftAt && ` • Left ${new Date(p.leftAt).toLocaleTimeString()}`}
                     </span>
                 </div>
             );

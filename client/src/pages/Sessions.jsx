@@ -10,6 +10,9 @@ import SessionDetailModal from '../components/sessions/SessionDetailModal'
 import Loader from '../components/Loader'
 
 export const Sessions = () => {
+  const [before, setBefore] = useState(null)
+  const [next, setNext] = useState(null)
+  const [pending, setPending] = useState(false)
   const [sessions, setSessions] = useState([])
   const [selectedSession, setSelectedSession] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -30,11 +33,13 @@ export const Sessions = () => {
         }
 
         const { data } = await api.get('/api/meetings/sessions', {
+          params:{before},
           headers: { Authorization: `Bearer ${token}` },
         })
 
         if (!cancelled) {
-          setSessions(data.meetings || [])
+          setSessions(prev => before ? [...prev,...data.meetings] : data.meetings)
+          setNext(data.nextBefore)
           setLoadError('')
         }
       } catch (error) {
@@ -45,6 +50,7 @@ export const Sessions = () => {
         }
       } finally {
         if (!cancelled) {
+          setPending(false)
           setLoading(false)
         }
       }
@@ -54,9 +60,11 @@ export const Sessions = () => {
     return () => {
       cancelled = true
     }
-  }, [isLoaded, isSignedIn, getToken])
+  }, [isLoaded, isSignedIn, getToken, before])
 
-  const openSessionDetails = async (meetingId) => {
+  const openSessionDetails = async (meetingId, older = null) => {
+    if (pending) return
+    setPending(true)
     try {
       const token = await getToken()
       if (!token) {
@@ -64,11 +72,18 @@ export const Sessions = () => {
       }
 
       const { data } = await api.get(`/api/meetings/sessions/${encodeURIComponent(meetingId)}`, {
+        params:{before:older},
         headers: { Authorization: `Bearer ${token}` },
       })
-      setSelectedSession(data.meeting)
+      setSelectedSession(prev => {
+        if (!older) return data.meeting
+        if (prev?.meetingId !== meetingId) return prev
+        return {...prev,nextBefore:data.meeting.nextBefore,messages:[...data.meeting.messages,...prev.messages]}
+      })
     } catch (error) {
       toast.error(error.response?.data?.error || error.message || 'Could not fetch session details')
+    } finally {
+      setPending(false)
     }
   }
 
@@ -106,7 +121,10 @@ export const Sessions = () => {
         </div>
       )}
 
+      {next && <button disabled={pending} className="mt-4 text-primary" onClick={()=>{setPending(true);setBefore(next)}}>Load more sessions</button>}
       <SessionDetailModal
+        pending={pending}
+        onOlder={openSessionDetails}
         key={selectedSession?.meetingId || 'no-session'}
         session={selectedSession}
         onClose={() => setSelectedSession(null)}

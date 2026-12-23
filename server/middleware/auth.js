@@ -4,7 +4,7 @@ import { upsertUser } from "../services/userSync.js"
 
 export const protect = async (req, res, next)=>{
     const auth = getAuth(req);
-    const userId = auth?.userId || req.auth?.userId;
+    const userId = auth?.userId;
 
     if(!userId){
         return res.status(401).json({ error: "Not authorized, authentication required"});
@@ -14,7 +14,7 @@ export const protect = async (req, res, next)=>{
 
     const userActivePlan = auth.has({plan: "premium"}) ? "premium" : "free";
 
-    let users = await sql`SELECT name, plan FROM users WHERE id = ${userId}`
+    let users = await sql`SELECT deleted_at, plan FROM users WHERE id = ${userId}`
 
     // Clerk user.created webhooks may arrive after the first authenticated API request.
     // Ensure the local user exists before routes write rows with a users foreign key.
@@ -26,9 +26,10 @@ export const protect = async (req, res, next)=>{
             email: clerkUser.primaryEmailAddress?.emailAddress,
             image: clerkUser.imageUrl,
         });
-        users = await sql`SELECT name, plan FROM users WHERE id = ${userId}`;
+        users = await sql`SELECT deleted_at, plan FROM users WHERE id = ${userId}`;
     }
 
+    if (!users.length || users[0].deleted_at) return res.status(401).json({ error: "Account unavailable" });
     const userPlan = users[0]?.plan;
 
     if(userActivePlan !== userPlan){

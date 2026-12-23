@@ -1,33 +1,36 @@
 import { CheckIcon, CopyIcon, HandIcon, MessageSquareIcon, MicIcon, MicOffIcon, MonitorIcon, MonitorOffIcon, PhoneOffIcon, SmileIcon, UsersIcon, VideoIcon, VideoOffIcon } from 'lucide-react'
-import React, { useState } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
 import toast from 'react-hot-toast'
 
 const ControlBar = ({roomId, audioEnabled, videoEnabled, screenShareEnabled = false, audioLocked = false, videoLocked = false, onToggleAudio, onToggleVideo, onToggleScreenShare,
 onToggleChat, onToggleParticipants, isChatOpen, isParticipantsOpen, unreadCount,
 onToggleRaisedHand, isHandRaised, onSendReaction,
-participantCount, isHost, onLeave, onEndMeeting}) => {
+participantCount, isHost, admitted, onLeave, onEndMeeting}) => {
 
     const [copied, setCopied] = useState(false)
     const [isReactionMenuOpen, setIsReactionMenuOpen] = useState(false)
 
+    const copyTimer = useRef()
+    useEffect(() => () => clearTimeout(copyTimer.current), [])
     const copyMeetingId = async ()=>{
     try {
-        await navigator.clipboard.writeText(window.location.href)
+        await navigator.clipboard.writeText(window.location.origin + '/meeting/' + roomId)
     } catch {
         toast.error("Could not copy meeting link.")
         return
     }
     setCopied(true)
     toast.success("Meeting link copied!")
-    setTimeout(()=>setCopied(false), 2000)
+    clearTimeout(copyTimer.current)
+    copyTimer.current = setTimeout(()=>setCopied(false), 2000)
 }
 
   return (
     <footer className='w-full bg-white/90 backdrop-blur-md border-t border-slate-200/80
-    px-6 py-4 flex items-center justify-between z-40 shadow-1g shadow-slate-200/50'>
+    px-2 md:px-6 py-4 flex flex-wrap gap-2 items-center justify-between z-40 shadow-1g shadow-slate-200/50'>
         {/**Left info / Copy Link */}
-        <div className="hidden sm:flex items-center gap-3">
-            <span className="text-xs font-medium text-slate-600 font-mono 
+        <div className="flex items-center gap-3">
+            <span className="hidden lg:inline text-xs font-medium text-slate-600 font-mono
             tracking-wider">Id: {roomId}</span>
             <button onClick={copyMeetingId}
             className='p-2 rounded-x1 bg-slate-100 hover:bg-slate-200 border
@@ -40,11 +43,11 @@ participantCount, isHost, onLeave, onEndMeeting}) => {
         </div>
 
         {/**Center Controls */}
-        <div className='flex items-center gap-3 mx-auto sm:mx-0'>
+        <div className='flex flex-wrap justify-center items-center gap-1 md:gap-3 mx-auto'>
             {/**Audio Toggle */}
             <button onClick={onToggleAudio} disabled={audioLocked}
-            className={`p-3.5 rounded-2xl transition-all cursor-pointer border 
-            ${audioEnabled ? "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 shadow-xs" 
+            className={`p-2 md:p-3.5 rounded-2xl transition-all cursor-pointer border
+            ${audioEnabled ? "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 shadow-xs"
                 : "bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200 shadow-xs" }`}
                 title={audioLocked ? "Microphone disabled by host" : audioEnabled ? "Mute Microphone" : "Unmute Microphone"}>
                 {audioEnabled ? <MicIcon className='w-5 h-5' /> : <MicOffIcon className='w-5 h-5' />}
@@ -52,15 +55,15 @@ participantCount, isHost, onLeave, onEndMeeting}) => {
 
             {/**Video Toggle */}
             <button onClick={onToggleVideo} disabled={videoLocked}
-            className={`p-3.5 rounded-2xl transition-all cursor-pointer border 
-            ${videoEnabled ? "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 shadow-xs" 
+            className={`p-2 md:p-3.5 rounded-2xl transition-all cursor-pointer border
+            ${videoEnabled ? "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 shadow-xs"
                 : "bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200 shadow-xs" }`}
                 title={videoLocked ? "Camera disabled by host" : videoEnabled ? "Turn Off Camera" : "Turn On Camera"}>
                 {videoEnabled ? <VideoIcon className='w-5 h-5' /> : <VideoOffIcon className='w-5 h-5' />}
             </button>
 
             <button onClick={onToggleScreenShare}
-            className={`p-3.5 rounded-2xl transition-all cursor-pointer border
+            className={`p-2 md:p-3.5 rounded-2xl transition-all cursor-pointer border
             ${screenShareEnabled
                 ? "bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-500/20"
                 : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 shadow-xs"}`}
@@ -71,7 +74,7 @@ participantCount, isHost, onLeave, onEndMeeting}) => {
 
             <div className="relative">
                 <button onClick={() => setIsReactionMenuOpen((open) => !open)}
-                className="p-3.5 rounded-2xl transition-all cursor-pointer border bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 shadow-xs"
+                className="p-2 md:p-3.5 rounded-2xl transition-all cursor-pointer border bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 shadow-xs"
                 title="Send a reaction" aria-label="Send a reaction" aria-expanded={isReactionMenuOpen}>
                     <SmileIcon className="w-5 h-5" />
                 </button>
@@ -82,14 +85,14 @@ participantCount, isHost, onLeave, onEndMeeting}) => {
                 </div>}
             </div>
             <button onClick={onToggleRaisedHand}
-            className={`p-3.5 rounded-2xl transition-all cursor-pointer border ${isHandRaised ? "bg-amber-100 text-amber-800 border-amber-300" : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300"}`}
+            className={`p-2 md:p-3.5 rounded-2xl transition-all cursor-pointer border ${isHandRaised ? "bg-amber-100 text-amber-800 border-amber-300" : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300"}`}
             title={isHandRaised ? "Lower hand" : "Raise hand"} aria-label={isHandRaised ? "Lower hand" : "Raise hand"}>
                 <HandIcon className="w-5 h-5" />
             </button>
 
             {/**Chat Toggle */}
             <button onClick={onToggleChat}
-            className={`p-3.5 rounded-2xl transition-all cursor-pointer border ${isChatOpen 
+            className={`relative p-2 md:p-3.5 rounded-2xl transition-all cursor-pointer border ${isChatOpen
                 ? "bg-primary text-white border-primary shadow-md shadow-primary/20"
                 : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 shadow-xs"}`}
                 title= "Toggle In-Meeting Chat">
@@ -105,23 +108,24 @@ participantCount, isHost, onLeave, onEndMeeting}) => {
 
             {/**Participants Toggle  */}
             <button onClick={onToggleParticipants}
-            className={`relative p-3.5 rounded-2xl transition-all cursor-pointer border ${isParticipantsOpen 
+            className={`relative p-2 md:p-3.5 rounded-2xl transition-all cursor-pointer border ${isParticipantsOpen
                 ? "bg-primary text-white border-primary shadow-md shadow-primary/20"
                 : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300 shadow-xs"}`}
                 title= "Total Participants List">
                 <UsersIcon className='w-5 h-5' />
-               
+
                 <span className='absolute -top-1 -right-1 bg-slate-200 text-slate-800 text-
                 [10px] font-bold px-1.5 py-0.5 rounded-full border border-slate-300'>
                     {participantCount}
                 </span>
-    
+
             </button>
 
             {/**Leave / End Meeting Button  */}
+            {isHost && <button type="button" className="p-2 text-sm" onClick={onLeave}>Leave</button>}
             {isHost ? (
-                <button onClick={onEndMeeting}
-                className="p-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white
+                <button disabled={!admitted} onClick={onEndMeeting}
+                className="p-2 md:p-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white
                 shadow-1g shadow-red-500/25 transition-all cursor-pointer border
                 border-red-500 ml-2 font-medium text-xs flex items-center gap-1.5"
                 title="End Meeting for All">
@@ -130,7 +134,7 @@ participantCount, isHost, onLeave, onEndMeeting}) => {
                 </button>
             ) : (
                 <button onClick={onLeave}
-                className="p-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white
+                className="p-2 md:p-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white
                 shadow-1g shadow-red-500/25 transition-all cursor-pointer border
                 border-red-500 ml-2"
                 title="Leave Meeting">
@@ -141,8 +145,8 @@ participantCount, isHost, onLeave, onEndMeeting}) => {
         </div>
 
         {/**Right placeholder */}
-        <div className='hidden sm:block w-32 text-right'>
-            <span className='font-medium text-slate-400'>MeetUp Room</span>
+        <div className='hidden xl:block w-32 text-right'>
+            <span className='font-medium text-slate-400'>MigoMeet</span>
         </div>
     </footer>
   )

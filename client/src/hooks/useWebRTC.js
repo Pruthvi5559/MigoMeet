@@ -1,7 +1,19 @@
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
-import { Room, RoomEvent, Track } from "livekit-client";
+import { subscribeRoster } from "./roomRoster";
 import { socket } from "../config/socket";
 import toast from "react-hot-toast";
+
+function stopRoom(room) {
+    for (const publication of room.localParticipant.trackPublications.values()) {
+        publication.track?.stop();
+    }
+    room.disconnect(true).catch(() => toast.error("Could not disconnect media cleanly."));
+}
+
+function setDevice(room, kind, enabled) {
+    return kind === "audio" ? room.localParticipant.setMicrophoneEnabled(enabled)
+        : room.localParticipant.setCameraEnabled(enabled);
+}
 
 export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true, getToken) => {
     const [localVideoTrack, setLocalVideoTrack] = useState(null);
@@ -17,56 +29,24 @@ export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true, getToken
     const [reactions, setReactions] = useState([]);
 
     const roomRef = useRef(null);
-    const connectingRef = useRef(false);
+    const peers = useRef(new Map());
+    const desired = useRef({audio:true, video:true});
+    const ready = useRef(false);
+    const [admitted,setAdmitted] = useState(false);
 
+    const media = useRef(null);
     const refreshRemoteUsers = useCallback(() => {
-        const room = roomRef.current;
-        if (!room) return;
-
-        setRemoteUsers((previous) => {
-            const previousByIdentity = new Map(
-                previous.map((participant) => [participant.userId, participant]),
-            );
-
-            return Array.from(room.remoteParticipants.values()).map((participant) => {
-                let metadata = {};
-                try {
-                    metadata = JSON.parse(participant.metadata || "{}");
-                } catch {
-                    metadata = {};
-                }
-
-                const identityParts = participant.identity.split(":");
-                const socketId = metadata.socketId || identityParts[identityParts.length - 1];
-                const previousParticipant = previousByIdentity.get(metadata.userId || participant.identity);
-                const cameraPublication = participant.getTrackPublication(Track.Source.Camera);
-                const screenPublication = participant.getTrackPublication(Track.Source.ScreenShare);
-                const microphonePublication = participant.getTrackPublication(Track.Source.Microphone);
-
-                return {
-                    socketId,
-                    userId: metadata.userId || participant.identity,
-                    userName: participant.name || metadata.userName || "Participant",
-                    videoTrack: cameraPublication?.track || null,
-                    audioTrack: microphonePublication?.track || null,
-                    screenShareTrack: screenPublication?.track || null,
-                    audioEnabled: previousParticipant?.audioEnabled ?? !microphonePublication?.muted,
-                    videoEnabled: previousParticipant?.videoEnabled ?? !cameraPublication?.muted,
-                    screenShareEnabled: Boolean(screenPublication),
-                    audioLocked: previousParticipant?.audioLocked ?? false,
-                    videoLocked: previousParticipant?.videoLocked ?? false,
-                };
-            });
-        });
+        const roster = peers.current.values();
+        setRemoteUsers(media.current?.remoteTracks(roomRef.current, roster) ?? Array.from(roster));
     }, []);
 
     const refreshLocalTracks = useCallback(() => {
         const room = roomRef.current;
         if (!room) return;
 
-        const cameraPublication = room.localParticipant.getTrackPublication(Track.Source.Camera);
-        const microphonePublication = room.localParticipant.getTrackPublication(Track.Source.Microphone);
-        const screenPublication = room.localParticipant.getTrackPublication(Track.Source.ScreenShare);
+        const cameraPublication = room.localParticipant.getTrackPublication(media.current.sources.Camera);
+        const microphonePublication = room.localParticipant.getTrackPublication(media.current.sources.Microphone);
+        const screenPublication = room.localParticipant.getTrackPublication(media.current.sources.ScreenShare);
 
         setLocalVideoTrack(cameraPublication?.track || null);
         setLocalAudioTrack(microphonePublication?.track || null);
@@ -83,60 +63,72 @@ export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true, getToken
         const handlers = {};
         const reactionTimers = new Set();
 
+        const release = () => {
+            const room = roomRef.current;
+            roomRef.current = null;
+            ready.current = false;
+            setAdmitted(false);
+            room?.removeAllListeners();
+            if (room) stopRoom(room);
+            peers.current.clear();
+            setRemoteUsers([]);
+            setAudioLocked(false);
+            setVideoLocked(false);
+            setAudioEnabled(false);
+            setVideoEnabled(false);
+            setLocalAudioTrack(null);
+            setLocalVideoTrack(null);
+            setLocalScreenShareTrack(null);
+            setScreenShareEnabled(false);
+            setRaisedHands([]);
+        };
         const connectToLiveKit = async ({ url, token }) => {
-            if (!isMounted || !url || !token || connectingRef.current || roomRef.current) return;
-            connectingRef.current = true;
-
+            if (!isMounted || !url || !token || roomRef.current) return;
+            const connection = socket.id;
+            let room;
+            const active = () => isMounted && socket.id === connection && room === roomRef.current;
             try {
-                const room = new Room({
-                    adaptiveStream: true,
-                    dynacast: true,
+                const adapter = await import("./meetingMedia");
+                if (!isMounted || !socket.connected || connection !== socket.id || roomRef.current) return;
+                media.current = adapter;
+                room = adapter.createMediaRoom(refreshRemoteUsers, refreshLocalTracks, () => {
+                    if (!active()) return;
+                    release();
+                    toast.error("Media disconnected. Rejoin to reconnect.");
+                    onMeetingEnded?.();
                 });
                 roomRef.current = room;
-
-                room.on(RoomEvent.TrackSubscribed, refreshRemoteUsers);
-                room.on(RoomEvent.TrackUnsubscribed, refreshRemoteUsers);
-                room.on(RoomEvent.TrackPublished, refreshRemoteUsers);
-                room.on(RoomEvent.TrackUnpublished, refreshRemoteUsers);
-                room.on(RoomEvent.ParticipantConnected, refreshRemoteUsers);
-                room.on(RoomEvent.ParticipantDisconnected, refreshRemoteUsers);
-                room.on(RoomEvent.TrackMuted, refreshRemoteUsers);
-                room.on(RoomEvent.TrackUnmuted, refreshRemoteUsers);
-                room.on(RoomEvent.LocalTrackPublished, refreshLocalTracks);
-                room.on(RoomEvent.LocalTrackUnpublished, refreshLocalTracks);
-                room.on(RoomEvent.Disconnected, () => {
-                    if (isMounted) {
-                        setRemoteUsers([]);
-                        setLocalVideoTrack(null);
-                        setLocalAudioTrack(null);
-                        setLocalScreenShareTrack(null);
-                        setScreenShareEnabled(false);
-                    }
-                });
-
                 await room.connect(url, token);
-
-                try {
-                    await room.localParticipant.enableCameraAndMicrophone();
-                } catch (error) {
-                    console.error("Camera/microphone setup failed:", error);
+                if (!active()) return;
+                const permitted = await socket.timeout(15000).emitWithAck("media-ready",{roomId});
+                if (!permitted) throw new Error("Media authorization failed");
+                if (active()) await adapter.waitForPermissions(room);
+                if (!active()) return;
+                await Promise.all(["audio","video"].map(async kind => {
+                    if (!desired.current[kind]) return;
                     try {
-                        await room.localParticipant.setMicrophoneEnabled(true);
-                        await room.localParticipant.setCameraEnabled(false);
-                        setVideoEnabled(false);
-                    } catch (audioError) {
-                        console.error("Microphone fallback failed:", audioError);
-                        toast.error("Could not access camera or microphone.");
+                        await setDevice(room, kind, true);
+                        if (active() && !desired.current[kind]) await setDevice(room, kind, false);
+                    } catch {
+                        if (!active()) return;
+                        desired.current[kind] = false;
+                        toast.error(kind === "audio" ? "Microphone unavailable." : "Camera unavailable.");
                     }
-                }
-
+                }));
+                if (!active()) return;
+                ready.current = true;
                 refreshLocalTracks();
-            } catch (error) {
-                console.error("LiveKit connection error:", error);
-                toast.error("Could not connect to meeting media.");
-                roomRef.current = null;
+                refreshRemoteUsers();
+                socket.emit("toggle-audio",{roomId,audioEnabled:room.localParticipant.isMicrophoneEnabled});
+                socket.emit("toggle-video",{roomId,videoEnabled:room.localParticipant.isCameraEnabled});
+            } catch {
+                if (active() || (!room && isMounted && connection === socket.id)) {
+                    release();
+                    toast.error("Could not connect to meeting media.");
+                    onMeetingEnded?.();
+                }
             } finally {
-                connectingRef.current = false;
+                if (room && !active()) stopRoom(room);
             }
         };
 
@@ -145,44 +137,7 @@ export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true, getToken
         };
         socket.on("livekit-token", handlers.livekitToken);
 
-        handlers.allUsers = (existingUsers) => {
-            const existingHands = existingUsers
-                .filter((existingUser) => existingUser.raisedHand)
-                .map(({ socketId, userId, userName }) => ({ socketId, userId, userName }));
-            setRaisedHands(existingHands);
-        };
-        socket.on("all-users", handlers.allUsers);
-
-        handlers.userJoined = (newUser) => {
-            toast(`${newUser.userName} joined the meeting`, { icon: "👋" });
-            if (newUser.raisedHand) {
-                setRaisedHands((current) => current.some((hand) => hand.socketId === newUser.socketId)
-                    ? current
-                    : [...current, { socketId: newUser.socketId, userId: newUser.userId, userName: newUser.userName }]);
-            }
-        };
-        socket.on("user-joined", handlers.userJoined);
-
-        handlers.audioToggled = ({ socketId, audioEnabled: enabledForUser, audioLocked: lockedForUser }) => {
-            setRemoteUsers((current) => current.map((participant) =>
-                participant.socketId === socketId
-                    ? { ...participant, audioEnabled: enabledForUser, audioLocked: lockedForUser }
-                    : participant));
-        };
-        socket.on("user-toggled-audio", handlers.audioToggled);
-
-        handlers.videoToggled = ({ socketId, videoEnabled: enabledForUser, videoLocked: lockedForUser }) => {
-            setRemoteUsers((current) => current.map((participant) =>
-                participant.socketId === socketId
-                    ? { ...participant, videoEnabled: enabledForUser, videoLocked: lockedForUser }
-                    : participant));
-        };
-        socket.on("user-toggled-video", handlers.videoToggled);
-
-        handlers.userLeft = ({ user: leftUser }) => {
-            if (leftUser) toast(`${leftUser.userName} left the meeting`);
-        };
-        socket.on("user-left", handlers.userLeft);
+        const unsubscribeRoster = subscribeRoster(socket, peers, refreshRemoteUsers, setRaisedHands, setAdmitted);
 
         handlers.handRaised = ({ socketId, userId, userName, raised }) => {
             if (raised) {
@@ -224,14 +179,16 @@ export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true, getToken
         };
         socket.on("meeting-reaction", handlers.meetingReaction);
 
-        handlers.moderationApplied = async ({ action }) => {
+        const applyModeration = async ({ action }) => {
             if (action === "mute-audio") {
                 setAudioLocked(true);
+                desired.current.audio = false;
                 await roomRef.current?.localParticipant.setMicrophoneEnabled(false);
                 setAudioEnabled(false);
                 toast("The host muted your microphone.");
             } else if (action === "disable-video") {
                 setVideoLocked(true);
+                desired.current.video = false;
                 await roomRef.current?.localParticipant.setCameraEnabled(false);
                 setVideoEnabled(false);
                 toast("The host turned off your camera.");
@@ -243,6 +200,11 @@ export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true, getToken
                 toast("The host allowed you to turn on your camera.");
             }
         };
+        handlers.moderationApplied = payload => applyModeration(payload).catch(() => {
+            release();
+            toast.error("Media control failed. Leaving meeting.");
+            onMeetingEnded?.();
+        });
         socket.on("moderation-applied", handlers.moderationApplied);
 
         handlers.participantRemoved = ({ message }) => {
@@ -263,6 +225,7 @@ export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true, getToken
         socket.on("meeting-action-error", handlers.meetingActionError);
 
         handlers.connectError = (error) => {
+            if (!socket.active) onMeetingEnded?.();
             toast.error(error.message === "Authentication failed" || error.message === "Authentication required"
                 ? "Your session could not be verified. Please sign in again."
                 : "Could not connect to the meeting. Please try again.");
@@ -271,14 +234,19 @@ export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true, getToken
 
         handlers.joinRoom = () => socket.emit("join-room", {
             roomId,
-            audioEnabled: roomRef.current?.localParticipant.isMicrophoneEnabled ?? true,
-            videoEnabled: roomRef.current?.localParticipant.isCameraEnabled ?? true,
+            audioEnabled: desired.current.audio,
+            videoEnabled: desired.current.video,
         });
+        handlers.refreshSession = reply => {
+            getToken({skipCache:true}).then(token => reply(token)).catch(() => reply(null));
+        };
+        socket.on("refresh-session", handlers.refreshSession);
+        socket.on("disconnect", release);
         socket.on("connect", handlers.joinRoom);
         socket.auth = (callback) => {
             getToken()
-                .then((token) => callback({ token }))
-                .catch(() => callback({}));
+                .then(token => { if (isMounted) callback({token}); })
+                .catch(() => { if (isMounted) callback({}); });
         };
 
         if (socket.connected) {
@@ -289,20 +257,16 @@ export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true, getToken
 
         return () => {
             isMounted = false;
-            roomRef.current?.disconnect();
-            roomRef.current = null;
-            connectingRef.current = false;
+            socket.off("refresh-session", handlers.refreshSession);
+            socket.off("disconnect", release);
+            release();
             reactionTimers.forEach(clearTimeout);
             reactionTimers.clear();
             setRaisedHands([]);
             setReactions([]);
 
             socket.off("livekit-token", handlers.livekitToken);
-            socket.off("all-users", handlers.allUsers);
-            socket.off("user-joined", handlers.userJoined);
-            socket.off("user-toggled-audio", handlers.audioToggled);
-            socket.off("user-toggled-video", handlers.videoToggled);
-            socket.off("user-left", handlers.userLeft);
+            unsubscribeRoster();
             socket.off("hand-raised", handlers.handRaised);
             socket.off("meeting-reaction", handlers.meetingReaction);
             socket.off("moderation-applied", handlers.moderationApplied);
@@ -316,57 +280,72 @@ export const useWebRTC = (roomId, user, onMeetingEnded, enabled = true, getToken
         };
     }, [roomId, user?.id, enabled, getToken, onMeetingEnded, refreshLocalTracks, refreshRemoteUsers]);
 
-    const toggleAudio = async () => {
-        if (audioLocked) return;
-        const nextState = !audioEnabled;
-        await roomRef.current?.localParticipant.setMicrophoneEnabled(nextState);
-        setAudioEnabled(nextState);
-        socket.emit("toggle-audio", { roomId, audioEnabled: nextState });
+    const toggle = async (kind, locked, next) => {
+        const room = roomRef.current;
+        if (locked || !ready.current || !room) return;
+        desired.current[kind] = next;
+        try {
+            await setDevice(room,kind,next);
+            if (room !== roomRef.current) return;
+            if (!desired.current[kind] && next) await setDevice(room,kind,false);
+            if (room !== roomRef.current) return;
+            refreshLocalTracks();
+            const enabled = kind === "audio" ? room.localParticipant.isMicrophoneEnabled : room.localParticipant.isCameraEnabled;
+            socket.emit("toggle-" + kind,{roomId,[kind+"Enabled"]:enabled});
+        } catch {
+            if (room !== roomRef.current) return;
+            desired.current[kind] = false;
+            toast.error("Could not change " + kind + ".");
+            refreshLocalTracks();
+        } finally {
+            if (room !== roomRef.current) stopRoom(room);
+        }
     };
-
-    const toggleVideo = async () => {
-        if (videoLocked) return;
-        const nextState = !videoEnabled;
-        await roomRef.current?.localParticipant.setCameraEnabled(nextState);
-        setVideoEnabled(nextState);
-        socket.emit("toggle-video", { roomId, videoEnabled: nextState });
-    };
+    const toggleAudio = () => toggle("audio", audioLocked, !audioEnabled);
+    const toggleVideo = () => toggle("video", videoLocked, !videoEnabled);
 
     const toggleScreenShare = async () => {
-        if (!roomRef.current) {
+        const room = roomRef.current;
+        if (!room || !ready.current) {
             toast.error("Meeting media is not ready yet.");
             return;
         }
 
         try {
-            await roomRef.current.localParticipant.setScreenShareEnabled(!screenShareEnabled);
+            await room.localParticipant.setScreenShareEnabled(!screenShareEnabled);
             refreshLocalTracks();
         } catch (error) {
-            console.error("Screen sharing error:", error);
+
             if (error?.name !== "NotAllowedError") {
                 toast.error("Could not start screen sharing.");
             }
+        } finally {
+            if (room !== roomRef.current) stopRoom(room);
         }
     };
 
     const toggleRaisedHand = () => {
+        if (!socket.connected) return;
         socket.emit("raise-hand", {
             roomId,
             raised: !raisedHands.some((hand) => hand.socketId === socket.id),
         });
     };
 
-    const sendReaction = (emoji) => socket.emit("send-reaction", { roomId, emoji });
+    const sendReaction = (emoji) => socket.connected && socket.emit("send-reaction", { roomId, emoji });
     const moderateParticipant = (targetSocketId, action) => {
+        if (!socket.connected) return;
         socket.emit("moderate-participant", { roomId, targetSocketId, action });
     };
 
     const endMeeting = useCallback(() => {
-        if (roomId) socket.emit("end-meeting", { roomId });
-    }, [roomId]);
+        if (roomId && socket.connected && admitted) socket.emit("end-meeting", { roomId });
+        else toast.error("Wait for the meeting connection.");
+    }, [roomId,admitted]);
 
     return {
-        localStream: null,
+        admitted,
+        localSocketId: socket.id,
         localVideoTrack,
         localAudioTrack,
         localScreenShareTrack,
