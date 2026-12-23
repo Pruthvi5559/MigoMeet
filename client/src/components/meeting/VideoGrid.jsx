@@ -1,7 +1,7 @@
 import React from 'react'
 import VideoTile from './VideoTile'
 
-const VideoGrid = ({localStream, localVideoTrack, localScreenShareTrack, localUser, remoteUsers, audioEnabled, videoEnabled, screenShareEnabled}) => {
+const VideoGrid = ({localVideoTrack, localScreenShareTrack, localUser, remoteUsers, audioEnabled, videoEnabled, screenShareEnabled}) => {
     const remoteScreenShares = remoteUsers.filter((remote) => remote.screenShareTrack)
     const totalTiles = 1 + remoteUsers.length + (screenShareEnabled && localScreenShareTrack ? 1 : 0) + remoteScreenShares.length
 
@@ -15,7 +15,7 @@ const VideoGrid = ({localStream, localVideoTrack, localScreenShareTrack, localUs
 
     }
   return (
-    <div className='flex-1 w-full flex items-center justify-center p-4 overflow-y-auto'>
+    <div className='flex-1 min-w-0 flex items-safe-center justify-center p-4 overflow-y-auto'>
         <div className={`w-full grid gap-4 ${getGridClass()} aspect-video max-h-[calc(100vh-140px)] transition-all duration-300`}>
             {screenShareEnabled && localScreenShareTrack && (
                 <VideoTile
@@ -35,7 +35,7 @@ const VideoGrid = ({localStream, localVideoTrack, localScreenShareTrack, localUs
                     videoEnabled={true} />
             ))}
             {/** Local User Tile */}
-            <VideoTile stream={localStream}
+            <VideoTile
             track={localVideoTrack}
             name={localUser?.name || "You"}
             isLocal={true}
@@ -46,7 +46,6 @@ const VideoGrid = ({localStream, localVideoTrack, localScreenShareTrack, localUs
             {remoteUsers.map((remote)=>(
                 <VideoTile
                 key={remote.socketId}
-                stream={remote.stream}
                 track={remote.videoTrack}
                 audioTrack={remote.audioTrack}
                 name={remote.userName}

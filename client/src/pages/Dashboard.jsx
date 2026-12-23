@@ -15,13 +15,13 @@ const Dashboard = () => {
 
   const navigate = useNavigate()
   const [isCreating, setIsCreating] = useState(false)
-  const [currentTime, setCurrentTime] = useState(new Date())
+  const [currentTime, setCurrentTime] = useState(()=>new Date())
   const [stats, setStats] = useState(null)
 
   const [joinId, setJoinId] = useState("")
 
   useEffect(()=>{
-    const timer = setInterval(()=> setCurrentTime(new Date()), 1000);
+    const timer = setInterval(()=> setCurrentTime(new Date()), 15000);
     return ()=> clearInterval(timer)
   },[])
 
@@ -74,22 +74,13 @@ const Dashboard = () => {
     e.preventDefault();
     if(!isLoaded || !isSignedIn) return;
 
-    const cleanId = joinId.trim();
+    const cleanId = joinId.trim().toLowerCase();
     if(!/^[a-z]{3}(?:-[a-z]{3}){2}$/.test(cleanId)){
       toast.error("Please enter a valid Meeting ID");
       return;
     }
 
-    try {
-      const token = await getToken();
-      if (!token) {
-        throw new Error("Could not get an authentication token.");
-      }
-      await api.get(`/api/meetings/${encodeURIComponent(cleanId)}`, {headers: {Authorization: `Bearer ${token}`,}})
-      navigate(`/meeting/${cleanId}`);
-    } catch (error) {
-      toast.error(error.response?.data?.error || error.message || "Meeting not found. Check the ID and try again.");
-    }
+    navigate(`/meeting/${cleanId}`);
   }
 
   return (
@@ -103,7 +94,7 @@ const Dashboard = () => {
             <div className='inline-flex items-center gap-2 px-3.5 pr-6 py-2 rounded-full
             bg-white/25 text-xs font-medium'>
               <ShieldCheckIcon size={16} />
-              Secure Peer-to-Peer Encryption 
+              LiveKit Video Conferencing
             </div>
             <h1 className='text-4xl sm:text-5xl text-slate-800 leading-tight font-medium'>
               High quality video calls. <br />
@@ -118,7 +109,7 @@ const Dashboard = () => {
               <button onClick={handleCreateMeeting}
               disabled={isCreating}
               className='bg-primary hover:bg-primary-hover text-white font-medium
-              px-6 py-3.5 rounded-full gap-2.5 shadow-md shadow-primary/20 transition-all 
+              px-6 py-3.5 rounded-full gap-2.5 shadow-md shadow-primary/20 transition-all
               flex items-center justify-center cursor-pointer disabled:opacity-50'>
                 <PlusIcon className='w-5 h-5' />
                 <span>{isCreating ? "Creating..." : "New Meeting"}</span>
@@ -129,16 +120,16 @@ const Dashboard = () => {
                   <KeyboardIcon className='w-5 h-5 text-primary/90 absolute left-4 top-1/2 -translate-y-1/2' />
                   <input type='text' placeholder='Enter meeting code (e.g. abc-def-ghi)'
                   value={joinId} onChange={(e)=>setJoinId(e.target.value)}
-                  className='w-full bg-white/75 border border-primary-border/80 focus:border-primary/60 
-                  focus:ring-1 focus:ring-primary/60 rounded-full pl-12 pr-4 py-3.5 text-sm text-slate-800 
+                  className='w-full bg-white/75 border border-primary-border/80 focus:border-primary/60
+                  focus:ring-1 focus:ring-primary/60 rounded-full pl-12 pr-4 py-3.5 text-sm text-slate-800
                   placeholder-slate-400 outline-none transition-all' />
 
                 </div>
-                
+
                 <button type='submit'
                 disabled={!joinId.trim()}
-                className='bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-slate-900 
-                text-white font-medium px-6 py-3.5 rounded-full transition-all flex items-center justify-center 
+                className='bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-slate-900
+                text-white font-medium px-6 py-3.5 rounded-full transition-all flex items-center justify-center
                 cursor-pointer shadow-xs'>
                   <span>Join</span>
                   <ArrowRightIcon className='w-4 h-4 ml-1.5' />
@@ -154,7 +145,7 @@ const Dashboard = () => {
 
         {/**Right Column - Hero Graphic & Clock Card */}
         <div className='lg:col-span-5 flex flex-col items-center justify-center space-y-4'>
-          <div className='w-full bg-white/25 backdrop-blur rounded-4xl p-8 border 
+          <div className='w-full bg-white/25 backdrop-blur rounded-4xl p-8 border
           border-slate-200 text-center space-y-6 relative overflow-hidden'>
             <div className='space-y-1'>
               <p className='mb-5 text-xl text-left'>Hi, <span className='font-medium'>{userName}</span></p>
@@ -171,14 +162,14 @@ const Dashboard = () => {
                 })}
               </p>
             </div>
-            
+
             <div className='pt-4 border-t border-white/30 text-sm text-slate-600'>
               <div className='flex items-center justify-between py-6 px-4'>
                 <p>Logged in as: <span className='text-slate-900'>{userEmail}</span></p>
 
-                <span className={`px-4 py-1 rounded-full font-semibold text-xs uppercase 
+                <span className={`px-4 py-1 rounded-full font-semibold text-xs uppercase
                 ${stats?.plan === "premium" ? "bg-blue-700 text-white" : "bg-white/70 text-slate-800"}`}>
-                {stats?.plan || "Free"}
+                {stats?.plan || "—"}
                 </span>
 
               </div>
@@ -188,7 +179,7 @@ const Dashboard = () => {
                   <div className='flex items-center justify-between text-sm'>
                     <span>Monthly Meetings</span>
                     <span className='text-xs text-slate-600 font-mono'>
-                      {stats.monthlyLimit 
+                      {stats.monthlyLimit
                       ? `${stats.monthlyCount} / ${stats.monthlyLimit} Used`
                       : `${stats.monthlyCount} Created (Unlimited)`}
                     </span>

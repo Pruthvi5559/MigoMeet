@@ -1,22 +1,9 @@
 import axios from "axios";
 
 const api = axios.create({
-    baseURL: import.meta.env.VITE_BASE_URL,
+    baseURL: import.meta.env.VITE_BASE_URL ?? 'http://localhost:3000',
+    timeout: 15000,
     withCredentials: true
-})
-
-api.interceptors.request.use(async (config)=>{
-    try {
-        if(window.Clerk?.session){
-            const token = await window.Clerk.session.getToken();
-            if(token){
-                config.headers.Authorization = `Bearer ${token}`
-            }
-        }
-    } catch (err) {
-        console.error("Error in API rquest interceptor getting Clerk token:", err);
-    }
-    return config;
 })
 
 export default api;

@@ -1,5 +1,4 @@
 import React from 'react'
-import { dummyUser } from '../assets/asset'
 import { Link, useLocation } from 'react-router-dom'
 import { AstroidIcon, HistoryIcon, LayoutDashboardIcon } from 'lucide-react'
 import { UserButton, useUser } from '@clerk/react'
@@ -62,14 +61,15 @@ const Navbar = () => {
         {/** Right Profile / UserButton */}
         {isSignedIn && (
             <div className= 'flex items-center gap-4'>
-                <Link to='/sessions' className='md:hidden text-xs font-medium text-slate-600 
+                <Link to='/sessions' className='md:hidden text-xs font-medium text-slate-600
                 hover:text-primary flex items-center gap-1'>
                     <HistoryIcon className='w-4 h-4' />
                     Sessions
                 </Link>
-                <span className='font-medium hidden sm:inline tracking-wide 
+                <span className='font-medium hidden sm:inline tracking-wide
                 text-sm text-slate-700'>Welcome, {userName}</span>
 
+                <Link to='/pricing' className='md:hidden text-xs'>Pricing</Link>
                 <UserButton afterSignOutUrl="/login" />
             </div>
         )}

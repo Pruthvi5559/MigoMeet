@@ -1,16 +1,17 @@
 import { SendIcon, SmileIcon, XIcon } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react'
-import EmojiPicker, { SuggestionMode } from 'emoji-picker-react'
+const EmojiPicker = React.lazy(() => import('emoji-picker-react'))
 
 const messageReactionOptions = [
     String.fromCodePoint(0x1f44d), String.fromCodePoint(0x2764, 0xfe0f),
     String.fromCodePoint(0x1f602), String.fromCodePoint(0x1f44f), String.fromCodePoint(0x1f389),
 ];
 
-const ChatPanel = ({ isOpen, onClose, messages, onSendMessage, onToggleMessageReaction, currentUser }) => {
+const ChatPanel = ({ isOpen, onClose, messages, loadOlder, loadingOlder, onSendMessage, onToggleMessageReaction, currentUser }) => {
 
     const [text, setText] = useState("");
     const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
+    const latestId = messages.at(-1)?.id
     const messagesEndRef = useRef(null)
     const emojiPickerRef = useRef(null)
     const emojiButtonRef = useRef(null)
@@ -43,20 +44,29 @@ const ChatPanel = ({ isOpen, onClose, messages, onSendMessage, onToggleMessageRe
         if(isOpen){
             messagesEndRef.current?.scrollIntoView({behavior: "smooth"})
         }
-    }, [messages, isOpen])
+    }, [latestId, isOpen])
 
-    const handleSubmit = (e)=>{
+    const draftId = useRef(null);
+    const [sending, setSending] = useState(false);
+    const handleSubmit = async (e)=>{
         e.preventDefault();
-        if(text.trim()){
-            onSendMessage(text);
-            setText("")
+        if(sending || !text.trim()) return;
+        draftId.current ??= crypto.randomUUID();
+        setSending(true);
+        try {
+            if(await onSendMessage(text, draftId.current)){
+                draftId.current = null;
+                setText("");
+            }
+        } finally {
+            setSending(false);
         }
     }
 
     if(!isOpen) return null;
 
   return (
-    <aside className='w-full sm:w-80 h-full bg-white border-l border-slate-200 
+    <aside className='max-sm:absolute max-sm:inset-0 z-30 shrink-0 w-full sm:w-80 h-full bg-white border-l border-slate-200
     flex flex-col z-30 shadow-2xl animate-in slide-in-from-right duration-200'>
         {/**Header */}
         <div className='p-4 border-b border-slate-200 flex items-center justify-between'>
@@ -64,7 +74,7 @@ const ChatPanel = ({ isOpen, onClose, messages, onSendMessage, onToggleMessageRe
                 In-Meeting Chat
             </h3>
             <button onClick={onClose}
-            className='p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 
+            className='p-1.5 rounded-xl hover:bg-slate-100 text-slate-500
             hover:text-slate-900 transition-colors cursor-pointer'>
                 <XIcon className='w-5 h-5' />
             </button>
@@ -72,8 +82,9 @@ const ChatPanel = ({ isOpen, onClose, messages, onSendMessage, onToggleMessageRe
 
         {/**Messages Container */}
         <div className='flex-1 p-4 overflow-y-auto space-y-4'>
+            {loadOlder && <button disabled={loadingOlder} className="text-primary text-sm" onClick={loadOlder}>Load older messages</button>}
             {messages.length === 0 ? (
-                <div className='h-full flex flex-col items-center justify-center 
+                <div className='h-full flex flex-col items-center justify-center
                 text-center text-slate-400 text-sm'>
                     <p>No messages yet.</p>
                     <p className='text-xs mt-1 text-slate-400'>Send a message to start chatting with participants!!</p>
@@ -87,10 +98,10 @@ const ChatPanel = ({ isOpen, onClose, messages, onSendMessage, onToggleMessageRe
                             <div className='flex items-center gap-2 mb-1'>
                                 <span className='text-xs font-semibold text-slate-500'>
                                 {isMe ? "You" : msg.senderName}</span>
-                                <span className='text-[10px] text-slate-400'>{msg.time}</span>
+                                <span className='text-[10px] text-slate-400'>{msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : msg.time}</span>
                             </div>
-                            <div className={`px-3.5 py-2.5 rounded-2xl max-w-[85%] text-sm leading-relaxed 
-                                shadow-xs ${isMe ? "bg-primary text-white rounded-tr-none font-medium" : 
+                            <div className={`px-3.5 py-2.5 rounded-2xl break-all max-w-[85%] text-sm leading-relaxed
+                                shadow-xs ${isMe ? "bg-primary text-white rounded-tr-none font-medium" :
                                 "bg-slate-100 text-slate-800 rounded-tl-none border border-slate-200 font-mediu"}`}>
                             {msg.text}
                             </div>
@@ -116,23 +127,25 @@ const ChatPanel = ({ isOpen, onClose, messages, onSendMessage, onToggleMessageRe
         </div>
 
         {/** Send Form */}
-        <form onSubmit={handleSubmit} 
+        <form onSubmit={handleSubmit}
         className='p-3 border-t border-slate-200 bg-slate-50 flex items-center gap-2'>
             <div ref={emojiPickerRef} className='relative shrink-0'>
                 {isEmojiPickerOpen && (
-                    <div className='absolute bottom-[calc(100%+0.75rem)] right-0 z-50 w-[min(352px,calc(100vw-2rem))] overflow-hidden rounded-2xl shadow-xl'>
-                        <EmojiPicker
+                    <div className='absolute bottom-[calc(100%+0.75rem)] left-0 z-50 w-[min(290px,calc(100vw-2rem))] overflow-hidden rounded-2xl shadow-xl'>
+                        <React.Suspense fallback={<span>Loading…</span>}><EmojiPicker
                             onEmojiClick={({emoji})=>{
-                                setText((currentText)=>currentText + emoji)
+                                if (sending) return;
+                                draftId.current = null;
+                                setText((currentText)=>currentText.length + emoji.length <= 4000 ? currentText + emoji : currentText)
                                 setIsEmojiPickerOpen(false)
                                 messageInputRef.current?.focus()
                             }}
-                            suggestedEmojisMode={SuggestionMode.RECENT}
+                            suggestedEmojisMode='recent'
                             width='100%'
                             height='min(400px, 55vh)'
                             previewConfig={{showPreview: false}}
                             colorScheme='light'
-                        />
+                        /></React.Suspense>
                     </div>
                 )}
                 <button
@@ -148,18 +161,19 @@ const ChatPanel = ({ isOpen, onClose, messages, onSendMessage, onToggleMessageRe
                 </button>
             </div>
             <input type='text'
-            ref={messageInputRef}
+            ref={messageInputRef} maxLength={4000}
             placeholder='Type a message...'
             value={text}
-            onChange={(e) => setText(e.target.value)}
-            className='flex-1 bg-white border border-primary-border/80 
-            focus:border-primary rounded-xl px-3.5 py-2.5 text-sm text-slate-900 
+            readOnly={sending}
+            onChange={(e) => {draftId.current = null; setText(e.target.value)}}
+            className='min-w-0 flex-1 bg-white border border-primary-border/80
+            focus:border-primary rounded-xl px-3.5 py-2.5 text-sm text-slate-900
             placeholder-slate-400 outline-none transition-all shadow-xs' />
 
             <button
             type='submit'
-            disabled={!text.trim()}
-            className='p-2.5 rounded-xl bg-primary hover:bg-primary-hover 
+            disabled={sending || !text.trim()}
+            className='p-2.5 rounded-xl bg-primary hover:bg-primary-hover
             text-white disabled:opacity-40 transition-all cursor-pointer shadow-xs'>
                 <SendIcon className='w-4 h-4'/>
             </button>

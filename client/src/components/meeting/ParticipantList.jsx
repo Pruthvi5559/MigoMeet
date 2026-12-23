@@ -1,13 +1,14 @@
 import React from 'react'
 import {CrownIcon, MicIcon, MicOffIcon, VideoIcon, VideoOffIcon, XIcon} from 'lucide-react'
 
-const ParticipantList = ({ isOpen, onClose, localUser, localAudio, localVideo, 
+const ParticipantList = ({ isOpen, onClose, localSocketId, localUser, localAudio, localVideo,
 remoteUsers, meetingHostId, raisedHands = [], isHost = false, onModerate }) => {
 
     if(!isOpen) return null;
 
     const allParticipants = [{
-        socketId:"local",
+        socketId:localSocketId || "local",
+        image:localUser?.image,
         userId: localUser?.id,
         userName: `${localUser?.name || "You"} (You)`,
         audioEnabled: localAudio,
@@ -18,7 +19,7 @@ remoteUsers, meetingHostId, raisedHands = [], isHost = false, onModerate }) => {
     ]
 
   return (
-    <aside className='w-full sm:w-80 h-full bg-white border-l border-slate-200 
+    <aside className='max-sm:absolute max-sm:inset-0 z-30 shrink-0 w-full sm:w-80 h-full bg-white border-l border-slate-200
     flex flex-col z-30 shadow-2xl animate-in slide-in-from-right duration-200'>
         {/**Header */}
         <div className='p-4 border-b border-slate-200 flex items-center justify-between'>
@@ -26,7 +27,7 @@ remoteUsers, meetingHostId, raisedHands = [], isHost = false, onModerate }) => {
                 Participants ({allParticipants.length})
             </h3>
             <button onClick={onClose}
-            className='p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 
+            className='p-1.5 rounded-xl hover:bg-slate-100 text-slate-500
             hover:text-slate-900 transition-colors cursor-pointer'>
                 <XIcon className='w-5 h-5' />
             </button>
@@ -36,16 +37,16 @@ remoteUsers, meetingHostId, raisedHands = [], isHost = false, onModerate }) => {
         <div className='flex-1 p-4 overflow-y-auto space-y-3'>
             {allParticipants.map((p)=>{
                 const isMeetingHost = meetingHostId && p.userId === meetingHostId;
-                const handRaised = raisedHands.some((hand) => hand.userId === p.userId);
+                const handRaised = raisedHands.some((hand) => hand.socketId === p.socketId);
 
                 return (
                     <div key={p.socketId}
-                    className='flex items-center justify-between p-3 
+                    className='flex items-center justify-between p-3
                     rounded-2xl bg-slate-50 border border-slate-200 shadow-xs'>
                         <div className='flex items-center gap-3'>
-                            <div className='w-9 h-9 rounded-full bg-primary-light border 
+                            <div className='w-9 h-9 rounded-full bg-primary-light border
                             border-primary-border text-primary font-bold flex items-center justify-center text-sm shadow-xs'>
-                                {p.userName.charAt(0).toUpperCase()}
+                                {p.image ? <img src={p.image} alt='' className='size-full rounded-full object-cover'/> : p.userName.charAt(0).toUpperCase()}
                             </div>
 
                             <div className='flex flex-col'>
@@ -54,7 +55,7 @@ remoteUsers, meetingHostId, raisedHands = [], isHost = false, onModerate }) => {
                                     {isMeetingHost && <CrownIcon className='w-3.5 h-3.5 text-amber-50' title="Host"/>}
                                     {handRaised && <span className="text-amber-600" title="Hand raised" aria-label="Hand raised">{String.fromCodePoint(0x1f44b)}</span>}
                                 </span>
-                                {isHost && !p.isLocal && <div className="mt-1 flex gap-1">
+                                {isHost && !isMeetingHost && <div className="mt-1 flex gap-1">
                                     <button onClick={() => onModerate(p.socketId, "mute-audio")}
                                         className="rounded-md bg-white px-1.5 py-0.5 text-[10px] text-slate-600 border border-slate-200 hover:bg-slate-100">{p.audioLocked ? "Mic locked" : "Mute"}</button>
                                     {p.audioLocked && <button onClick={() => onModerate(p.socketId, "allow-audio")}
@@ -68,7 +69,7 @@ remoteUsers, meetingHostId, raisedHands = [], isHost = false, onModerate }) => {
                                 </div>}
                             </div>
                         </div>
-                    
+
                         <div className='flex items-center gap-2 text-slate-500'>
                             {p.audioEnabled ? (
                                 <MicIcon className='w-4 h-4 text-slate-600' />
@@ -80,7 +81,7 @@ remoteUsers, meetingHostId, raisedHands = [], isHost = false, onModerate }) => {
                             ) : (
                                 <VideoOffIcon className='w-4 h-4 text-rose-500' />
                             )}
-                            
+
                         </div>
                     </div>
 
