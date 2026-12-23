@@ -1,184 +1,294 @@
-import { useCallback, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import toast from 'react-hot-toast'
-import VideoGrid from '../components/meeting/VideoGrid'
-import {useWebRTC} from '../hooks/useWebRTC'
-import { useChat } from '../hooks/useChat'
-import ChatPanel from '../components/meeting/ChatPanel'
-import ParticipantList from '../components/meeting/ParticipantList'
-import ControlBar from '../components/ControlBar'
-import { useAuth, useUser } from '@clerk/react'
-import { useMemo } from 'react'
-import { useEffect } from 'react'
-import Loader from '../components/Loader'
-import api from '../config/api.js'
-
-const MeetingRoom = () => {
-  const { meetingId } = useParams()
-  const navigate = useNavigate()
-  const {user} = useUser()
-  const {getToken} = useAuth()
-
-  const userdata = useMemo(()=>{
-    if(!user) return null;
-    return {
-      id: user.id,
-      name: user.fullName || user.firstName || user.primaryEmailAddress?.emailAddress?.split("@")[0] || "User",
-      email: user.primaryEmailAddress?.emailAddress || "",
-      image: user.imageUrl || "",
-    }
-  },[user])
-
-  const [meeting, setMeeting] = useState(null)
-  const [loadingMeeting, setLoadingMeeting] = useState(true);
-  const [isParticipantsOpen, setIsParticipantsOpen] = useState(false)
-
-  // Fetch meeting details to verify validity before enabling webRTC camera access
-  useEffect(()=>{
-    let cancelled = false;
-    const fetchMeeting = async ()=>{
-      try {
-        if (!/^[a-z]{3}(?:-[a-z]{3}){2}$/.test(meetingId)) throw new Error("Invalid meeting code");
-        const token = await getToken();
-        if (!token || cancelled) throw new Error("Session expired");
-        const res = await api.get(`/api/meetings/${meetingId}`, {
-          headers: { Authorization: `Bearer ${token}`, },
-        })
-        if(cancelled) return;
-        if(res.data.meeting.status === "ended"){
-          toast.error("This meeting has ended");
-          navigate("/dashboard",{replace:true});
-          return;
-        }
-        setMeeting(res.data.meeting)
-      } catch (error) {
-        if(cancelled) return;
-        const errorMsg = error.response?.data?.error || error.message;
-        toast.error(errorMsg);
-        navigate("/dashboard",{replace:true});
-      }finally{
-        if(!cancelled) setLoadingMeeting(false);
-      }
-    }
-
-    fetchMeeting();
-    return () => { cancelled = true }
-
-  }, [meetingId, navigate, getToken])
-
-  const handleMeetingEnded = useCallback(()=>{
-    navigate('/dashboard',{replace:true})
-  },[navigate])
-
-
-  // Initialise WebRTC
-  const { admitted, localSocketId, localVideoTrack, localScreenShareTrack, remoteUsers, audioEnabled, videoEnabled, screenShareEnabled,
-    audioLocked, videoLocked, raisedHands, reactions,
-    toggleAudio, toggleVideo, toggleScreenShare, toggleRaisedHand, sendReaction, moderateParticipant, endMeeting } = useWebRTC(meetingId, userdata, handleMeetingEnded, Boolean(meeting), getToken)
-
-  // Initialise Chat
-  const { messages, loadOlder, loadingOlder, sendMessage, toggleMessageReaction, unreadCount, isChatOpen, toggleChat} = useChat(meetingId, userdata)
-
-  const hostId = meeting?.host?.id || meeting?.host;
-  const isHost = Boolean(userdata?.id && hostId && hostId.toString() === userdata.id.toString())
-
-  const handleLeave = () =>{
-    toast("You left the meeting");
-    navigate("/dashboard",{replace:true})
-  }
-
-  const handleEndMeeting = () =>{
-    endMeeting();
-  }
-
-  if(loadingMeeting || !meeting){
-    return <Loader text='Joining meeting room...' />
-  }
-
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useUser, useAuth } from "@clerk/react";
+import { ArrowLeft, Copy, Info, Signal, Maximize, Users, LayoutGrid, Link2 } from "lucide-react";
+import toast from "react-hot-toast";
+import { useLoad, useClock, usePreferences } from "../hooks/workspace";
+import { useChat } from "../hooks/useChat";
+import { useWebRTC } from "../hooks/useWebRTC";
+import Navbar from "../components/Navbar";
+import Devices from "../components/Devices";
+import { Icon, Modal, Avatar, State } from "../components/UI";
+import ControlBar from "../components/ControlBar";
+import VideoGrid from "../components/meeting/VideoGrid";
+import ParticipantList from "../components/meeting/ParticipantList";
+import ChatPanel from "../components/meeting/ChatPanel";
+import Loader from "../components/Loader";
+import { duration, copy, meetingCode } from "../utils";
+import "./room.css";
+function Timer({ start }) {
+  const now = useClock(1000);
   return (
-    <div className='h-dvh w-screen bg-slate-100 text-slate-900 flex flex-col
-    overflow-hidden relative font-sans'>
-      {/** Top Bar */}
-      <header className='w-full bg-white/80 backdrop-blur-md px-6 py-3 border-b
-      border-slate-200 flex items-center justify-between z-30 shadow-xs'>
-        <div className='flex items-center gap-3'>
-          <h2 className='text-base font-semibold text-slate-900 tracking-tight'>
-            {meeting?.title} ({meetingId})
-          </h2>
-          <span className='size-1.5 rounded-full bg-emerald-500 animate-pulse' />
+    <span title="Time since creation">
+      {duration(Math.max(0, Math.floor((now - new Date(start)) / 1000)))}
+    </span>
+  );
+}
+export default function MeetingRoom() {
+  const { meetingId } = useParams(),
+    { user } = useUser();
+  const code = meetingCode(meetingId);
+  const { data, error, status, retry } = useLoad(code ? "/" + code : null);
+  const [prefs, change] = usePreferences();
+  const [initial, join] = useState(null),
+    [outcome, finish] = useState("");
+  const person = useMemo(
+    () => ({ id: user?.id, name: user?.fullName || user?.firstName || "You", image: user?.imageUrl }),
+    [user],
+  );
+  const meeting = data?.meeting;
+  const back = (
+    <Link className="row back" to="/dashboard">
+      <ArrowLeft size={18} />
+      Back to dashboard
+    </Link>
+  );
+  if (!code || error || meeting?.blocked)
+    return (
+      <main className="center">
+        <div className="stack">
+          <h1>Unable to join</h1>
+          <State
+            error={
+              !code
+                ? "Invalid meeting code."
+                : meeting?.blocked || (status === 400 ? "This meeting has ended." : error)
+            }
+            retry={code ? retry : null}
+          >
+            {back}
+          </State>
         </div>
-      </header>
-
-      {/** Main Content Area (Video Grid + Slide Panels) */}
-      <div className='flex-1 flex overflow-hidden relative'>
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 pointer-events-none">
-          {reactions.map((reaction) => <div key={reaction.id} className="rounded-full bg-white/95 px-4 py-2 shadow-lg border border-slate-200 animate-in fade-in slide-in-from-top-2">
-            <span className="mr-2 text-2xl">{reaction.emoji}</span><span className="text-sm text-slate-700">{reaction.userName}</span>
-          </div>)}
+      </main>
+    );
+  if (!meeting || !person.id) return <Loader text="Checking meeting…" />;
+  if (outcome)
+    return (
+      <main className="center">
+        <section className="panel stack">
+          <h1>{outcome}</h1>
+          <h2>{meeting.title}</h2>
+          <Summary meeting={meeting} />
+          {(outcome === "You left the meeting" || outcome === "Media connection failed.") && (
+            <a className="btn blue" href={"/meeting/" + code}>
+              Check availability and rejoin
+            </a>
+          )}
+          {outcome.includes("expired") && <Link to="/login">Sign in again</Link>}
+          {back}
+          <Link className="link" to={"/sessions?meeting=" + code}>
+            View meeting history
+          </Link>
+        </section>
+      </main>
+    );
+  if (initial) return <Call {...{ meeting, initial, prefs, change, finish }} user={person} />;
+  return (
+    <div className="prejoin screen">
+      <Navbar simple />
+      <main className="check wrap">
+        <div>
+          {back}
+          <Devices {...{ prefs, change, join }} name={person.name} image={person.image}>
+            <h1>{meeting.title}</h1>
+            <div className="row code">
+              <code>{code}</code>
+              <Icon label="Copy link" onClick={() => copy(location.origin + "/meeting/" + code)}>
+                <Copy size={16} />
+              </Icon>
+            </div>
+            <div className="identity row">
+              <Avatar {...person} />
+              Joining as <strong className="cut">{person.name}</strong>
+            </div>
+          </Devices>
         </div>
-        {/** Video Grid Center */}
-        <VideoGrid
-        localVideoTrack={localVideoTrack}
-        localScreenShareTrack={localScreenShareTrack}
-        localUser={userdata}
-        remoteUsers={remoteUsers}
-        audioEnabled={audioEnabled}
-        videoEnabled={videoEnabled}
-        screenShareEnabled={screenShareEnabled} />
-
-        {/** In-Meeting Chat Drawer */}
-        <ChatPanel
-        isOpen={isChatOpen}
-        onClose={toggleChat}
-        messages={messages} loadOlder={loadOlder} loadingOlder={loadingOlder}
-        onSendMessage={sendMessage}
-        onToggleMessageReaction={toggleMessageReaction}
-        currentUser={userdata}
-        />
-
-        {/** Participants Drawer */}
-        <ParticipantList
-        isOpen={isParticipantsOpen}
-        onClose={()=>setIsParticipantsOpen(false)}
-        localSocketId={localSocketId}
-        localUser = {userdata}
-        localAudio={audioEnabled}
-        localVideo={videoEnabled}
-        remoteUsers={remoteUsers}
-        meetingHostId={meeting?.host?.id || meeting?.host}
-        raisedHands={raisedHands}
-        isHost={isHost}
-        onModerate={moderateParticipant}
-        />
-
-      </div>
-
-      {/** Bottom Floating Control Bar */}
-        <ControlBar
-         roomId={meetingId}
-         audioEnabled={audioEnabled}
-         videoEnabled={videoEnabled}
-         audioLocked={audioLocked}
-         videoLocked={videoLocked}
-         onToggleAudio={toggleAudio}
-         onToggleVideo={toggleVideo}
-         screenShareEnabled={screenShareEnabled}
-         onToggleScreenShare={toggleScreenShare}
-         onToggleChat={()=>{ setIsParticipantsOpen(false); toggleChat() }}
-         onToggleParticipants={()=> { if(isChatOpen) toggleChat(); setIsParticipantsOpen(prev=> !prev) }}
-         isChatOpen={isChatOpen}
-         isParticipantsOpen={isParticipantsOpen}
-         onToggleRaisedHand={toggleRaisedHand}
-         isHandRaised={raisedHands.some((hand) => hand.socketId === localSocketId)}
-         onSendReaction={sendReaction}
-         unreadCount={unreadCount}
-         participantCount={1 + remoteUsers.length}
-         isHost={isHost}
-         onLeave={handleLeave}
-         admitted={admitted} onEndMeeting={handleEndMeeting}
-        />
+      </main>
     </div>
-  )
+  );
+}
+function Call({ meeting, initial, prefs, change, user, finish }) {
+  const { getToken } = useAuth(),
+    id = meeting.meetingId,
+    host = meeting.host.id === user.id;
+  const [menu, setMenu] = useState(""),
+    [layout, setLayout] = useState(prefs.layout || "Automatic"),
+    [pinned, pin] = useState(null),
+    [people, setPeople] = useState(false);
+  const timer = useRef(null),
+    root = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const done = useCallback((message) => finish(message || "Meeting unavailable"), [finish]);
+  const r = useWebRTC(id, user, done, initial, getToken, prefs);
+  const chat = useChat(id, user, prefs.chat);
+  function togglePeople() {
+    if (chat.isChatOpen) chat.toggleChat();
+    setPeople(!people);
+  }
+  function toggleChat() {
+    setPeople(false);
+    chat.toggleChat();
+  }
+  const link = location.origin + "/meeting/" + id;
+  const layoutSelect = (
+    <label className="row">
+      <LayoutGrid size={18} />
+      Layout
+      <select
+        aria-label="Layout"
+        value={layout}
+        onChange={(e) => {
+          pin(null);
+          setLayout(e.target.value);
+        }}
+      >
+        {["Automatic", "Grid", "Speaker", "Presentation"].map((l) => (
+          <option key={l}>{l}</option>
+        ))}
+      </select>
+    </label>
+  );
+  const leave = {
+    host,
+    exit: () => finish("You left the meeting"),
+    timeout: (fn) => {
+      clearTimeout(timer.current);
+      timer.current = setTimeout(fn, 15000);
+    },
+  };
+  const quality = r.quality;
+  const panelOpen = people || chat.isChatOpen;
+  useEffect(() => {
+    if (!panelOpen) return;
+    const previous = document.activeElement;
+    const grid = root.current.querySelector(".gridArea");
+    const panel = root.current.querySelector(".chat");
+    const compact = matchMedia("(max-width:900px), (max-height:510px)");
+    function update() {
+      grid.inert = compact.matches;
+    }
+    update();
+    compact.addEventListener("change", update);
+    panel?.querySelector("button")?.focus();
+    return () => {
+      grid.inert = false;
+      compact.removeEventListener("change", update);
+      previous?.focus();
+    };
+  }, [panelOpen, people]);
+  return (
+    <main
+      className="room call"
+      ref={root}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.target.closest("dialog") && !menu && !e.defaultPrevented) {
+          setPeople(false);
+          if (chat.isChatOpen) chat.toggleChat();
+        }
+      }}
+    >
+      <div className="row top">
+        <h1 className="sr-only">{meeting.title}</h1>
+        <div className="desk">
+          <img src="/logo.svg" width="36" alt="MigoMeet" />
+        </div>
+        <strong aria-hidden="true" className="cut">
+          {meeting.title}
+        </strong>
+        <Icon label="Meeting information" onClick={() => setMenu("Meeting information")}>
+          <Info size={18} />
+        </Icon>
+        <span
+          role="img"
+          className={"signal " + quality}
+          title={"Connection: " + quality}
+          aria-label={"Connection " + quality}
+        >
+          <Signal size={19} />
+        </span>
+        <Timer start={meeting.createdAt} />
+        <span className="grower" />
+        {r.screenShareEnabled && (
+          <button className="red" disabled={r.pending.share} onClick={r.toggleScreenShare}>
+            Stop sharing
+          </button>
+        )}
+        <div className="desk row tools">
+          <button onClick={() => copy(link)}>
+            <Link2 size={17} />
+            Copy link
+          </button>
+          {layoutSelect}
+          {document.fullscreenEnabled && (
+            <Icon
+              label="Toggle fullscreen"
+              onClick={() =>
+                (document.fullscreenElement
+                  ? document.exitFullscreen()
+                  : root.current.requestFullscreen()
+                ).catch(() => toast.error("Fullscreen unavailable."))
+              }
+            >
+              <Maximize size={18} />
+            </Icon>
+          )}
+        </div>
+        <button aria-label="People" className="mob" onClick={togglePeople}>
+          <Users size={17} />
+          {1 + r.remoteUsers.length}
+        </button>
+      </div>
+      {r.status !== "Connected" && (
+        <div role="status" className="banner">
+          {r.status}…
+        </div>
+      )}
+      {r.blocked && <button onClick={r.resume}>Enable audio playback</button>}
+      <div className="stage">
+        <div className="floating" aria-live="polite">
+          {r.reactions.slice(-3).map((a) => (
+            <div key={a.id}>
+              {a.emoji} {a.userName}
+            </div>
+          ))}
+        </div>
+        <VideoGrid rtc={r} {...{ user, host, layout, pinned, pin }} mirror={prefs.mirror !== false} />
+        <ChatPanel
+          {...chat}
+          isOpen={chat.isChatOpen}
+          onClose={toggleChat}
+          onSendMessage={chat.sendMessage}
+          onToggleMessageReaction={chat.toggleMessageReaction}
+          currentUser={user}
+          peers={r.remoteUsers}
+        />
+        {people && <ParticipantList rtc={r} user={user} host={host} onClose={togglePeople} />}
+      </div>
+      <ControlBar
+        rtc={r}
+        chat={{ ...chat, toggleChat }}
+        {...{ people, togglePeople, menu, setMenu, prefs, change, leave, layoutSelect }}
+      />
+      {menu === "Meeting information" && (
+        <Modal title={meeting.title} onClose={() => setMenu("")}>
+          <code>{id}</code>
+          <span>Host · {meeting.host.name}</span>
+          <span>Connection · {quality}</span>
+          <input aria-label="Invitation link" readOnly value={link} />
+          <button onClick={() => copy(link)}>Copy link</button>
+        </Modal>
+      )}
+    </main>
+  );
 }
 
-export default MeetingRoom
+function Summary({ meeting }) {
+  const { data } = useLoad("/sessions?q=" + encodeURIComponent(meeting.meetingId));
+  const item = data?.meetings.find((m) => m.meetingId === meeting.meetingId);
+  return (
+    <p>
+      {item?.endedAt ? "Ended · " + duration(item.durationSeconds) : item ? "Active · " : ""} Created{" "}
+      {new Date(meeting.createdAt).toLocaleString()}
+    </p>
+  );
+}

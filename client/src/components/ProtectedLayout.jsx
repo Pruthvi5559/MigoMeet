@@ -1,17 +1,12 @@
-import React from 'react'
-import { Outlet } from 'react-router-dom'
-import Navbar from './Navbar'
-import Footer from './Footer'
-
-const ProtectedLayout = () => {
+import Navbar from "./Navbar";
+import { Outlet } from "react-router-dom";
+export default function ProtectedLayout() {
   return (
-    <div className="h-screen overflow-y-scroll bg-slate-50 text-slate-900 flex 
-    flex-col font-sans bg-[url('/layout_bg.png')] bg-cover bg-center bg-no-repeat">
-        <Navbar />
-        <Outlet />
-        <Footer />
+    <div className="screen">
+      <Navbar />
+      <Outlet />
+      <div className="grower" />
+      <div className="wrap sub py-5">© 2026 MigoMeet</div>
     </div>
-  )
+  );
 }
-
-export default ProtectedLayout

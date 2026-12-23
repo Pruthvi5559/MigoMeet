@@ -1,78 +1,97 @@
-import React, { useEffect, useRef } from 'react'
-import { MicOffIcon, UserIcon, VideoOffIcon } from 'lucide-react'
-
-const VideoTile = ({stream, track, audioTrack, name, isLocal = false, isScreenShare = false, audioEnabled = true, videoEnabled = true}) => {
-
-  const videoRef = useRef(null)
-  const audioRef = useRef(null)
-
-  useEffect(()=>{
-    const videoElement = videoRef.current
-    if(!videoElement) return
-    if(track?.attach){
-      track.attach(videoElement)
-      return () => track.detach(videoElement)
+import { memo, useRef, useEffect, useState } from "react";
+import { MicOff, Mic, AudioLines, Hand, Ellipsis, SignalLow, MonitorUp } from "lucide-react";
+import { Avatar, Icon, Modal } from "../UI";
+import toast from "react-hot-toast";
+function VideoTile({
+  track,
+  name,
+  image,
+  local,
+  screen,
+  mirror,
+  hand,
+  host,
+  speaking,
+  quality,
+  muted,
+  camera,
+  pin,
+  tileKey,
+  pinned,
+}) {
+  const ref = useRef(null),
+    box = useRef(null);
+  const [open, set] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!track || !node) return;
+    track.attach(node);
+    return () => track.detach(node);
+  }, [track, camera]);
+  async function expand() {
+    set(false);
+    try {
+      if (document.fullscreenElement === box.current) await document.exitFullscreen();
+      else await box.current.requestFullscreen();
+    } catch {
+      toast.error("Fullscreen unavailable.");
     }
-    if(stream){
-      videoElement.srcObject = stream;
-      return () => {
-        videoElement.srcObject = null
-      }
-    }
-  }, [stream, track])
-
-  useEffect(()=>{
-    const audioElement = audioRef.current
-    if(!audioElement) return
-    if(audioTrack?.attach){
-      audioTrack.attach(audioElement)
-      return () => audioTrack.detach(audioElement)
-    }
-  }, [audioTrack])
-
+  }
   return (
-    <div className="relative w-full h-full min-h-50 bg-slate-900 rounded-2xl
-    overflow-hidden border border-slate-800 shadow-md flex items-center justify-center group" >
-      {/** Video Element */}
-
-      <video ref={videoRef} autoPlay playsInline muted={isLocal || isScreenShare}
-      className={`w-full h-full object-cover transition-opacity duration-300
-      ${videoEnabled ? "opacity-100" : "opacity-0 pointer-events-none absolute"} ${isLocal && !isScreenShare ? "-scale-x-100" : ""} ${isScreenShare ? "object-contain bg-slate-950" : ""}`} />
-      {audioTrack && <audio ref={audioRef} autoPlay />}
-
-        {/**Camera off Placeholder */}
-        {(!videoEnabled || (!track && !stream)) && (
-          <div className='flex flex-col items-center justify-center space-y-3 z-10'>
-            <div className='w-20 h-20 rounded-full bg-indigo-600/20 border-2 border-indigo-400/40
-            flex items-center justify-center text-indigo-300 text-2xl font-bold uppercase shadow-inner'>
-            {name ? name.charAt(0) : <UserIcon className='w-8 h-8' />}
-          </div>
-          <span className='text-xs font-semibold px-3 py-1 rounded-full bg-slate-800/90 text-slate-300 border
-          border-slate-700/60 flex items-center gap-1.5 shadow-xs'>
-            <VideoOffIcon className='w-3.5 h-3.5 text-rose-400' />
-            Camera Off
-          </span>
-          </div>
-        )}
-
-
-        {/**Bottom Info Bar Overlay */}
-        <div className='absolute bottom-3 left-3 right-3 flex items-center justify-between z-20 pointer-events-none'>
-          <div className='flex items-center gap-2 bg-slate-900/80 backdrop-blur-md px-3 py-1.5 rounded-xl border
-          border-white/20 text-xs font-medium text-white shadow-md'>
-            <span>
-              {name}{isLocal ? "(You)" : ""}
-            </span>
-            {!audioEnabled && (
-              <span className='p-0.5 rounded-md bg-rose-500/20 text-rose-300 border
-              border-rose-500/40'>
-                  <MicOffIcon className='w-3 h-3'/>
-              </span>
-            )}
-          </div>
+    <div className={"tile " + (speaking && !screen ? "speaking" : "")} ref={box}>
+      {track && camera ? (
+        <video
+          ref={ref}
+          muted
+          autoPlay
+          playsInline
+          className={screen ? "presentation" : local && mirror ? "mirror" : ""}
+        />
+      ) : (
+        <div className="stack justify-items-center">
+          <Avatar name={name} image={image} />
+          <span>{camera ? "Connecting video…" : "Camera Off"}</span>
         </div>
+      )}
+      <div className="tag row">
+        {screen ? <MonitorUp /> : muted ? <MicOff /> : speaking ? <AudioLines /> : <Mic />}
+        <span className="cut">
+          {name}
+          {local ? " (you)" : ""}
+          {screen ? " · Screen" : host ? " · Host" : ""}
+        </span>
+        {["poor", "lost"].includes(quality) && <SignalLow aria-label="Weak connection" />}
       </div>
-  )
+      {hand && !screen && (
+        <span role="img" className="hand" aria-label="Hand raised">
+          <Hand size={18} />
+        </span>
+      )}
+      <Icon
+        label={"Options for " + name + (screen ? " screen" : "")}
+        className="opts"
+        onClick={() => set(true)}
+      >
+        <Ellipsis size={18} />
+      </Icon>
+      {open && (
+        <Modal title={name} onClose={() => set(false)}>
+          <button
+            onClick={() => {
+              set(false);
+              pin(pinned ? null : tileKey);
+            }}
+          >
+            {pinned ? "Unpin" : "Pin"}
+          </button>
+          {document.fullscreenEnabled && (
+            <button onClick={expand}>
+              {document.fullscreenElement?.classList.contains("tile") ? "Exit fullscreen" : "Fullscreen"}
+            </button>
+          )}
+        </Modal>
+      )}
+    </div>
+  );
 }
-
-export default VideoTile
+export default memo(VideoTile);

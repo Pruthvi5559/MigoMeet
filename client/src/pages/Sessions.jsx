@@ -1,134 +1,139 @@
-import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeftIcon } from 'lucide-react'
-import { useAuth } from '@clerk/react'
-import toast from 'react-hot-toast'
-import api from '../config/api'
-import EmptySessions from '../components/sessions/EmptySessions'
-import SessionCard from '../components/sessions/SessionCard'
-import SessionDetailModal from '../components/sessions/SessionDetailModal'
-import Loader from '../components/Loader'
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useApi, useLoad } from "../hooks/workspace";
+import { State } from "../components/UI";
+import SessionCard from "../components/sessions/SessionCard";
+import SessionDetailModal from "../components/sessions/SessionDetailModal";
+import EmptySessions from "../components/sessions/EmptySessions";
 
-export const Sessions = () => {
-  const [before, setBefore] = useState(null)
-  const [next, setNext] = useState(null)
-  const [pending, setPending] = useState(false)
-  const [sessions, setSessions] = useState([])
-  const [selectedSession, setSelectedSession] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const navigate = useNavigate()
-  const { isLoaded, isSignedIn, getToken } = useAuth()
-
-  useEffect(() => {
-    if (!isLoaded || !isSignedIn) return
-
-    let cancelled = false
-
-    const fetchSessions = async () => {
-      try {
-        const token = await getToken()
-        if (!token) {
-          throw new Error('Could not get an authentication token.')
-        }
-
-        const { data } = await api.get('/api/meetings/sessions', {
-          params:{before},
-          headers: { Authorization: `Bearer ${token}` },
-        })
-
-        if (!cancelled) {
-          setSessions(prev => before ? [...prev,...data.meetings] : data.meetings)
-          setNext(data.nextBefore)
-          setLoadError('')
-        }
-      } catch (error) {
-        if (!cancelled) {
-          const message = error.response?.data?.error || error.message || 'Failed to load meeting sessions'
-          setLoadError(message)
-          toast.error(message)
-        }
-      } finally {
-        if (!cancelled) {
-          setPending(false)
-          setLoading(false)
-        }
+export function Sessions() {
+  const [params, set] = useSearchParams(),
+    [query, filter] = useState(""),
+    [invalid, mark] = useState(false);
+  const selected = params.get("meeting");
+  function search(e) {
+    e.preventDefault();
+    const q = new URLSearchParams(new FormData(e.currentTarget));
+    if (q.get("from") && q.get("to") && q.get("from") > q.get("to")) return mark(true);
+    mark(false);
+    for (const k of ["from", "to"]) {
+      if (!q.get(k)) {
+        q.delete(k);
+        continue;
       }
+      const d = new Date(q.get(k) + "T00:00:00");
+      if (k === "to") d.setDate(d.getDate() + 1);
+      q.set(k, d.toISOString());
     }
-
-    fetchSessions()
-    return () => {
-      cancelled = true
-    }
-  }, [isLoaded, isSignedIn, getToken, before])
-
-  const openSessionDetails = async (meetingId, older = null) => {
-    if (pending) return
-    setPending(true)
-    try {
-      const token = await getToken()
-      if (!token) {
-        throw new Error('Could not get an authentication token.')
-      }
-
-      const { data } = await api.get(`/api/meetings/sessions/${encodeURIComponent(meetingId)}`, {
-        params:{before:older},
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      setSelectedSession(prev => {
-        if (!older) return data.meeting
-        if (prev?.meetingId !== meetingId) return prev
-        return {...prev,nextBefore:data.meeting.nextBefore,messages:[...data.meeting.messages,...prev.messages]}
-      })
-    } catch (error) {
-      toast.error(error.response?.data?.error || error.message || 'Could not fetch session details')
-    } finally {
-      setPending(false)
-    }
+    filter(q.toString());
   }
-
-  if (loading) {
-    return <Loader text='Loading meeting history...' />
-  }
-
   return (
-    <main className='flex-1 max-w-7xl w-full mx-auto p-6 md:p-12'>
-      <Link to="/dashboard" className='flex items-center text-sm gap-1 mb-4 text-slate-500
-      hover:text-slate-900 transition-colors'>
-        <ArrowLeftIcon size={14} /> Go to Dashboard
-      </Link>
-      <div className='mb-8'>
-        <h1 className='text-3xl font-medium tracking-tight text-slate-900'>
-          Meeting sessions.
-        </h1>
-        <p className='text-sm text-slate-500 mt-1'>Review your past and active meeting history, participant logs, and chat transcripts. </p>
-      </div>
-
-      {loadError ? (
-        <p role="alert" className='text-sm text-rose-600'>{loadError}</p>
-      ) : sessions.length === 0 ? (
-        <EmptySessions />
-      ) : (
-        <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'>
-          {sessions.map((session) => (
-            <SessionCard
-              key={session.id}
-              session={session}
-              onOpenDetails={openSessionDetails}
-              onRejoin={(meetingId) => navigate(`/meeting/${meetingId}`)}
-            />
-          ))}
-        </div>
+    <main className="wrap space stack">
+      <h1>Sessions</h1>
+      <p>Find a meeting, return to an open room, or review the conversation.</p>
+      <form
+        onSubmit={search}
+        onReset={() => {
+          filter("");
+          mark(false);
+        }}
+        className="panel row flow filters"
+      >
+        <label className="grower">
+          Search
+          <input name="q" type="search" maxLength={255} placeholder="Title, code or host" />
+        </label>
+        <label>
+          From
+          <input type="date" name="from" />
+        </label>
+        <label>
+          Through
+          <input type="date" name="to" />
+        </label>
+        <label>
+          Status
+          <select name="status">
+            <option value="">All meetings</option>
+            <option value="active">Active</option>
+            <option value="ended">Ended</option>
+          </select>
+        </label>
+        <label>
+          Role
+          <select name="role">
+            <option value="">Everyone</option>
+            <option value="hosted">Hosted by me</option>
+            <option value="attended">Attended</option>
+          </select>
+        </label>
+        <label>
+          Sort
+          <select name="sort">
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
+        </label>
+        <button className="blue">Apply</button>
+        <button type="reset" className="plain">
+          Clear
+        </button>
+      </form>
+      {invalid && (
+        <p role="alert" className="error">
+          Choose an end date on or after the start date.
+        </p>
       )}
-
-      {next && <button disabled={pending} className="mt-4 text-primary" onClick={()=>{setPending(true);setBefore(next)}}>Load more sessions</button>}
-      <SessionDetailModal
-        pending={pending}
-        onOlder={openSessionDetails}
-        key={selectedSession?.meetingId || 'no-session'}
-        session={selectedSession}
-        onClose={() => setSelectedSession(null)}
-      />
+      <Results key={query} query={query} select={(meeting) => set({ meeting })} />
+      {selected && (
+        <SessionDetailModal key={selected} id={selected} onClose={() => set({}, { replace: true })} />
+      )}
     </main>
-  )
+  );
+}
+function Results({ query, select }) {
+  const path = "/sessions?" + query;
+  const call = useApi(),
+    { data, error, retry } = useLoad(path);
+  const [extra, add] = useState(null),
+    [pending, wait] = useState(false),
+    [message, fail] = useState("");
+  if (!data) return <State {...{ error, retry }} />;
+  const { meetings, nextBefore } = extra || data;
+  if (!meetings.length)
+    return query ? (
+      <div className="panel">No matching meetings. Try a different search or clear the filters.</div>
+    ) : (
+      <EmptySessions />
+    );
+  async function more() {
+    wait(true);
+    fail("");
+    try {
+      const page = await call(path + "&before=" + nextBefore);
+      add({ ...page, meetings: [...meetings, ...page.meetings] });
+    } catch {
+      fail("Unable to load more sessions. Try again.");
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <>
+      <strong>
+        {meetings.length} of {data.total} meetings
+      </strong>
+      <div className="list">
+        {meetings.map((m) => (
+          <SessionCard key={m.id} session={m} onOpenDetails={select} />
+        ))}
+      </div>
+      {message && <p role="alert">{message}</p>}
+      {nextBefore && (
+        <button disabled={pending} onClick={more}>
+          {pending ? "Loading…" : "Load more sessions"}
+        </button>
+      )}
+    </>
+  );
 }

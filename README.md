@@ -33,7 +33,7 @@ The project is intended for people who want a straightforward way to start or jo
 ### Meetings
 
 - Create meetings with a generated meeting code.
-- Join an active meeting using its code.
+- Join an active meeting using its code or a same-origin invitation link.
 - Check meeting status before entering a room.
 - Toggle local audio and video during a meeting.
 - End a meeting for all participants from the host interface.
@@ -98,7 +98,7 @@ MigoMeet/
 │   │   ├── components/         # Shared UI, meeting, and session components
 │   │   ├── config/             # API and Socket.IO client configuration
 │   │   ├── hooks/              # WebRTC and chat hooks
-│   │   ├── pages/              # Dashboard, login, meeting, pricing, sessions
+│   │   ├── pages/              # Landing, dashboard, auth, room, settings, pricing, sessions
 │   │   ├── assets/             # UI asset references and sample data
 │   │   ├── App.jsx             # Application routes
 │   │   ├── index.css           # Global styles
@@ -193,11 +193,13 @@ The repository does not include an environment-variable example file. Obtain Cle
 
 ## Usage
 
-1. Open the client in a browser and sign in or register.
-2. From the dashboard, create a meeting or enter an existing meeting code.
-3. Allow camera and microphone access when prompted. If camera access fails, the client attempts to start with audio only.
-4. Use the meeting controls to toggle audio/video, open chat or participant details, leave, or end the meeting as host.
-5. Visit the sessions page to review meeting history and details.
+1. Open the landing page and sign in, register or enter an invitation. A shared meeting link returns to the meeting after authentication.
+2. Choose New meeting to create a room now or copy a link for later. Both choices consume a creation. You can also paste a code or a link on the dashboard.
+3. Check your camera and microphone privately. Only Join meeting requests attendance. Use HTTPS or localhost for media.
+4. Open More for device controls and layouts. On mobile it also contains sharing, hands and reactions. Leaving keeps the room open. Only the host can end it for everyone.
+5. Use Sessions to filter meetings and review attendance or search chats. Use Settings to change devices, meeting defaults, appearance, notifications and billing.
+
+See [redesign report](docs/UI_UX_REDESIGN_REPORT.md), [design system](docs/DESIGN_SYSTEM.md), [accessibility](docs/ACCESSIBILITY.md) and [isolated verification](docs/TESTING.md).
 
 ## API
 

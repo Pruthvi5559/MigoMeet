@@ -1,199 +1,184 @@
-import React, { useState, useEffect } from 'react'
-import { ArrowRightIcon, KeyboardIcon, PlusIcon, ShieldCheckIcon } from 'lucide-react'
-import { useNavigate } from 'react-router-dom';
-import toast from "react-hot-toast";
-import { useAuth, useUser } from '@clerk/react';
-import api from '../config/api.js';
-
-const Dashboard = () => {
-
-  const {user} = useUser();
-  const userName = user?.fullName || user?.firstName || "User";
-  const userEmail = user?.primaryEmailAddress?.emailAddress || "No email address";
-
-  const {isLoaded, isSignedIn, getToken} = useAuth()
-
-  const navigate = useNavigate()
-  const [isCreating, setIsCreating] = useState(false)
-  const [currentTime, setCurrentTime] = useState(()=>new Date())
-  const [stats, setStats] = useState(null)
-
-  const [joinId, setJoinId] = useState("")
-
-  useEffect(()=>{
-    const timer = setInterval(()=> setCurrentTime(new Date()), 15000);
-    return ()=> clearInterval(timer)
-  },[])
-
-  useEffect(()=>{
-    const fetchStats = async () => {
-      if(!isLoaded || !isSignedIn) return;
-
-      try {
-        const token = await getToken();
-        if (!token) {
-          throw new Error("Could not get an authentication token.");
-        }
-        const { data } = await api.get("/api/meetings/stats", {
-          headers: { Authorization: `Bearer ${token}`},
-        })
-        setStats(data)
-      } catch (error) {
-        toast.error(error.response?.data?.error || error.message)
-      }
-    };
-    fetchStats();
-  }, [isLoaded, isSignedIn, getToken])
-
-  const handleCreateMeeting = async () => {
-    if(!isLoaded || !isSignedIn) return;
-    setIsCreating(true)
-
-    try {
-      const token = await getToken();
-      if (!token) {
-        throw new Error("Could not get an authentication token.");
-      }
-      const res = await api.post("/api/meetings", { title: `${userName}'s Meeting `}, {
-        headers: { Authorization: `Bearer ${token}`, },
-      })
-
-      const meetingId = res.data.meeting.meetingId;
-      toast.success("Meeting created!");
-      navigate(`/meeting/${meetingId}`);
-
-    } catch (error) {
-      toast.error(error.response?.data?.error || error.message);
-    } finally {
-      setIsCreating(false)
-    }
-
-  }
-
-  const handleJoinMeeting = async (e) => {
+import { useState } from "react";
+import { useUser } from "@clerk/react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowRight, Video, AudioLines, ChevronDown, ChevronRight, Users } from "lucide-react";
+import { useApi, useLoad, useClock } from "../hooks/workspace";
+import { Wave, State, Modal } from "../components/UI";
+import Usage from "../components/Usage";
+import Join from "../components/Join";
+import { time, date, duration, copy, errorText } from "../utils";
+export default function Dashboard() {
+  const { user } = useUser(),
+    now = useClock(),
+    call = useApi(),
+    go = useNavigate();
+  const [version, refresh] = useState(0);
+  const { data, error, retry } = useLoad("/sessions?recent=1");
+  const [open, set] = useState(false),
+    [busy, wait] = useState(false),
+    [failure, fail] = useState(""),
+    [url, show] = useState("");
+  const name = user?.firstName || user?.fullName || "there";
+  async function create(e) {
     e.preventDefault();
-    if(!isLoaded || !isSignedIn) return;
-
-    const cleanId = joinId.trim().toLowerCase();
-    if(!/^[a-z]{3}(?:-[a-z]{3}){2}$/.test(cleanId)){
-      toast.error("Please enter a valid Meeting ID");
-      return;
+    if (busy) return;
+    wait(true);
+    fail("");
+    const title =
+      new FormData(e.currentTarget).get("title")?.trim() ||
+      ((user?.fullName || name) + "’s meeting").slice(0, 255);
+    const later = e.nativeEvent.submitter?.value === "later";
+    try {
+      const { meeting } = await call("", { method: "POST", data: { title } });
+      const path = "/meeting/" + meeting.meetingId;
+      if (later) show(location.origin + path);
+      else go(path);
+    } catch (err) {
+      fail(errorText(err));
+    } finally {
+      wait(false);
     }
-
-    navigate(`/meeting/${cleanId}`);
   }
-
+  function close() {
+    if (busy) return;
+    if (url) {
+      retry();
+      refresh((v) => v + 1);
+      show("");
+    }
+    set(false);
+  }
   return (
-    <div className='flex-1 max-w-7xl w-full mx-auto p-6 md:p-12 flex flex-col
-    justify-center'>
-      <div className='grid grid-cols-1 lg:grid-cols-12 gap-12 items-center'>
-        {/**Left Column - Actions */}
-        <div className='lg:col-span-7 space-y-8'>
-
-          <div className='space-y-3'>
-            <div className='inline-flex items-center gap-2 px-3.5 pr-6 py-2 rounded-full
-            bg-white/25 text-xs font-medium'>
-              <ShieldCheckIcon size={16} />
-              LiveKit Video Conferencing
-            </div>
-            <h1 className='text-4xl sm:text-5xl text-slate-800 leading-tight font-medium'>
-              High quality video calls. <br />
-              <span className='text-primary'>Built for everyone.</span>
-            </h1>
-            <p className='text-slate-700 text-base sm:text-lg max-w-xl leading-relaxed'>
-              Connect, collaborate, and celebrate from anywhere with ultra-low latency video,
-              screen sharing, and real-time chat.
-            </p>
-
-            <div className='flex flex-col sm:flex-row items-stretch sm:items-center gap-4 pt-2'>
-              <button onClick={handleCreateMeeting}
-              disabled={isCreating}
-              className='bg-primary hover:bg-primary-hover text-white font-medium
-              px-6 py-3.5 rounded-full gap-2.5 shadow-md shadow-primary/20 transition-all
-              flex items-center justify-center cursor-pointer disabled:opacity-50'>
-                <PlusIcon className='w-5 h-5' />
-                <span>{isCreating ? "Creating..." : "New Meeting"}</span>
-              </button>
-
-              <form onSubmit={handleJoinMeeting} className='flex-1 flex items-center gap-2'>
-                <div className='relative flex-1'>
-                  <KeyboardIcon className='w-5 h-5 text-primary/90 absolute left-4 top-1/2 -translate-y-1/2' />
-                  <input type='text' placeholder='Enter meeting code (e.g. abc-def-ghi)'
-                  value={joinId} onChange={(e)=>setJoinId(e.target.value)}
-                  className='w-full bg-white/75 border border-primary-border/80 focus:border-primary/60
-                  focus:ring-1 focus:ring-primary/60 rounded-full pl-12 pr-4 py-3.5 text-sm text-slate-800
-                  placeholder-slate-400 outline-none transition-all' />
-
-                </div>
-
-                <button type='submit'
-                disabled={!joinId.trim()}
-                className='bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-slate-900
-                text-white font-medium px-6 py-3.5 rounded-full transition-all flex items-center justify-center
-                cursor-pointer shadow-xs'>
-                  <span>Join</span>
-                  <ArrowRightIcon className='w-4 h-4 ml-1.5' />
-                </button>
-
-              </form>
-
-            </div>
-
+    <main className="home wrap">
+      <h1>
+        Good {now.getHours() < 12 ? "morning" : now.getHours() < 18 ? "afternoon" : "evening"}, {name}
+      </h1>
+      <p>
+        {now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })} · {time(now)}
+      </p>
+      <section className="actions">
+        <article>
+          <Wave />
+          <h2>Start a meeting</h2>
+          <p>Create a room and invite others.</p>
+          <button className="new" onClick={() => set(true)}>
+            <Video size={20} />
+            New meeting <ChevronDown size={16} />
+          </button>
+        </article>
+        <article>
+          <h2>Join a meeting</h2>
+          <p>Use a meeting code or invitation link.</p>
+          <Join />
+        </article>
+      </section>
+      <section className="history">
+        <div>
+          <div className="row spread heading">
+            <h2>Recent meetings</h2>
+            <Link className="link row" to="/sessions">
+              View all <ArrowRight size={18} />
+            </Link>
           </div>
-
-        </div>
-
-        {/**Right Column - Hero Graphic & Clock Card */}
-        <div className='lg:col-span-5 flex flex-col items-center justify-center space-y-4'>
-          <div className='w-full bg-white/25 backdrop-blur rounded-4xl p-8 border
-          border-slate-200 text-center space-y-6 relative overflow-hidden'>
-            <div className='space-y-1'>
-              <p className='mb-5 text-xl text-left'>Hi, <span className='font-medium'>{userName}</span></p>
-
-              <h2 className='text-4xl xl:text-7xl my-4 text-slate-900 tracking-wide'>
-                {currentTime.toLocaleTimeString([], {hour: "2-digit", minute:"2-digit"})}
-              </h2>
-              <p className='font-medium tracking-wider text-primary'>
-                {currentTime.toLocaleDateString(undefined, {
-                  weekday: "long",
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric"
-                })}
-              </p>
+          {!data ? (
+            <State error={error} retry={retry} />
+          ) : !data.meetings.length ? (
+            <div className="panel">
+              <h3>No meetings yet</h3>
+              <p>Your recent meetings will appear here after you host or join one.</p>
             </div>
-
-            <div className='pt-4 border-t border-white/30 text-sm text-slate-600'>
-              <div className='flex items-center justify-between py-6 px-4'>
-                <p>Logged in as: <span className='text-slate-900'>{userEmail}</span></p>
-
-                <span className={`px-4 py-1 rounded-full font-semibold text-xs uppercase
-                ${stats?.plan === "premium" ? "bg-blue-700 text-white" : "bg-white/70 text-slate-800"}`}>
-                {stats?.plan || "—"}
-                </span>
-
-              </div>
-              {stats && (
-                <div className='w-full bg-white/50 rounded-2xl px-5 py-4 border
-                border-slate-100'>
-                  <div className='flex items-center justify-between text-sm'>
-                    <span>Monthly Meetings</span>
-                    <span className='text-xs text-slate-600 font-mono'>
-                      {stats.monthlyLimit
-                      ? `${stats.monthlyCount} / ${stats.monthlyLimit} Used`
-                      : `${stats.monthlyCount} Created (Unlimited)`}
+          ) : (
+            <div className="list">
+              {data.meetings.slice(0, 4).map((m) => {
+                const live = m.status !== "ended",
+                  details = "/sessions?meeting=" + m.meetingId;
+                return (
+                  <div key={m.id} className="row record">
+                    <span className="box">{live ? <AudioLines size={20} /> : <Video size={20} />}</span>
+                    <Link to={details} className="grower cut">
+                      <strong>{m.title || "Instant meeting"}</strong>
+                      <small>
+                        {date(m.createdAt)} · {time(m.createdAt)}
+                      </small>
+                    </Link>
+                    <span
+                      role="img"
+                      className="people row"
+                      aria-label={m.participantCount + " participants"}
+                    >
+                      <Users size={16} />
+                      {m.participantCount}
                     </span>
+                    {live ? (
+                      <>
+                        <span className="active row">
+                          <u />
+                          Active
+                        </span>
+                        {m.canRejoin !== false && (
+                          <Link className="pale btn" to={"/meeting/" + m.meetingId}>
+                            Rejoin
+                          </Link>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <span className="duration" title="Ended">
+                          {duration(m.durationSeconds)}
+                        </span>
+                        <Link className="desk" to={details}>
+                          Details
+                        </Link>
+                      </>
+                    )}
+                    <Link to={details} aria-label={"Details for " + m.title}>
+                      <ChevronRight size={16} />
+                    </Link>
                   </div>
-                </div>
-              )}
+                );
+              })}
             </div>
-
-          </div>
+          )}
         </div>
-
-      </div>
-    </div>
-  )
+        <Usage key={version} upgrade />
+      </section>
+      {open && (
+        <Modal title="New meeting" onClose={close}>
+          {url ? (
+            <>
+              <label>
+                Invitation link
+                <input readOnly onFocus={(e) => e.target.select()} value={url} />
+              </label>
+              <button className="blue" onClick={() => copy(url)}>
+                Copy link
+              </button>
+              <Link className="link" to={new URL(url).pathname}>
+                Open preview
+              </Link>
+            </>
+          ) : (
+            <form className="stack" onSubmit={create}>
+              <label>
+                Meeting title (optional)
+                <input name="title" maxLength={255} placeholder="Team check-in" />
+              </label>
+              <p>Creating a room counts toward your monthly usage, even if you join later.</p>
+              {failure && (
+                <p role="alert" className="error">
+                  {failure} <Link to="/pricing">View plans</Link>
+                </p>
+              )}
+              <button className="blue" disabled={busy}>
+                {busy ? "Creating…" : "Start now"}
+              </button>
+              <button value="later" disabled={busy}>
+                Create a link for later
+              </button>
+            </form>
+          )}
+        </Modal>
+      )}
+    </main>
+  );
 }
-
-export default Dashboard

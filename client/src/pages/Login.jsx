@@ -1,34 +1,69 @@
-import { SignIn, SignUp, useUser } from '@clerk/react';
-import React from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Logo } from "../components/UI";
+import { Link } from "react-router-dom";
+import Loader from "../components/Loader";
+import { SignIn, SignUp, useUser } from "@clerk/react";
+import React from "react";
+import { Navigate, useSearchParams } from "react-router-dom";
 
 const Login = ({ mode = "login" }) => {
-
   const isRegister = mode === "register";
-  const { isLoaded, isSignedIn } = useUser()
+  const { isLoaded, isSignedIn } = useUser();
 
-  const [params] = useSearchParams()
-  const path = params.get('redirect_url') || ''
-  const target = /^\/(meeting\/[a-z]{3}-[a-z]{3}-[a-z]{3}|sessions|pricing)$/.test(path) ? path : '/dashboard'
-  const suffix = '?redirect_url=' + encodeURIComponent(target)
-  if(isLoaded && isSignedIn){
-    return <Navigate to={target} replace />
+  const [params] = useSearchParams();
+  const path = params.get("redirect_url") || "";
+  const target = /^\/(meeting\/[a-z]{3}-[a-z]{3}-[a-z]{3}|sessions|pricing|settings)$/.test(path)
+    ? path
+    : "/dashboard";
+  const suffix = "?redirect_url=" + encodeURIComponent(target);
+  if (isLoaded && isSignedIn) {
+    return <Navigate to={target} replace />;
   }
 
+  if (!isLoaded) return <Loader />;
+  const appearance = {
+    variables: {
+      colorPrimary: "var(--primary)",
+      colorBackground: "var(--surface)",
+      colorForeground: "var(--ink)",
+      colorMutedForeground: "var(--muted)",
+      colorInput: "var(--surface)",
+      colorInputForeground: "var(--ink)",
+      borderRadius: "10px",
+      fontFamily: "inherit",
+    },
+    elements: {
+      rootBox: { maxWidth: "100%" },
+      cardBox: { maxWidth: "100%", boxShadow: "none", border: "1px solid var(--line)" },
+    },
+  };
   return (
-    <div className="min-h-screen w-full bg-[url('/login_bg.png')] text-slate-800 p-4
-    md:p-6 lg:p-8 flex items-center justify-center">
-      <div className='w-full flex justify-center py-2'>
+    <main className="center min-h-dvh">
+      <div className="stack justify-items-center">
+        <Logo />
+        <h1>{isRegister ? "Create your account" : "Welcome back"}</h1>
         {isRegister ? (
-          <SignUp routing="path" path='/register' signInUrl={'/login'+suffix}
-          fallbackRedirectUrl={target} />
-        ):(
-          <SignIn routing="path" path='/login' signUpUrl={'/register'+suffix}
-          fallbackRedirectUrl={target} />
+          <SignUp
+            appearance={appearance}
+            routing="path"
+            path="/register"
+            signInUrl={"/login" + suffix}
+            fallbackRedirectUrl={target}
+          />
+        ) : (
+          <SignIn
+            appearance={appearance}
+            routing="path"
+            path="/login"
+            signUpUrl={"/register" + suffix}
+            fallbackRedirectUrl={target}
+          />
         )}
+        <Link className="link" to="/">
+          Back to home
+        </Link>
       </div>
-    </div>
-  )
-}
+    </main>
+  );
+};
 
-export default Login
+export default Login;

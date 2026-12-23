@@ -1,0 +1,410 @@
+.cam,
+.tile {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  background: #232a38;
+}
+.cam video,
+.tile video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tile video.presentation {
+  object-fit: contain;
+  background: #05060a;
+}
+.mirror {
+  transform: scaleX(-1);
+}
+.cam .avatar,
+.tile .avatar {
+  width: clamp(38px, 8vmin, 94px);
+  height: auto;
+  aspect-ratio: 1;
+  font-size: clamp(16px, 3vmin, 34px);
+}
+.level {
+  height: 100%;
+  background: var(--success);
+  width: 0;
+}
+.select select {
+  flex: 1;
+}
+.call {
+  height: 100dvh;
+  overflow: hidden;
+  padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+}
+.call button {
+  color: white;
+}
+.call .on,
+.call .blue {
+  background: var(--primary);
+}
+.call .off {
+  background: #642837;
+}
+.call .plain {
+  background: transparent;
+}
+.stage {
+  position: relative;
+  container-type: inline-size;
+}
+.gridArea {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.gallery {
+  display: grid;
+  flex: 1;
+  gap: 10px;
+  min-height: 0;
+}
+.gridArea > .tile {
+  flex: 1;
+}
+.strip {
+  flex: 0 0 min(21%, 145px);
+}
+.tag {
+  max-width: calc(100% - 24px);
+}
+.tag svg {
+  width: 16px;
+  height: 16px;
+}
+.call .opts {
+  background: #10141dbf;
+  width: 36px;
+  height: 36px;
+}
+.tile:fullscreen {
+  width: 100%;
+  height: 100%;
+}
+.tile {
+  container-type: size;
+}
+.tile .stack {
+  gap: 5px;
+}
+.tile .stack span {
+  font-size: 13px;
+}
+.tile .stack .avatar {
+  width: min(32cqw, 36cqh, 100px);
+  font-size: clamp(13px, 10cqh, 32px);
+}
+@container (height<155px) or (width<230px) {
+  .tile .tag {
+    font-size: 11px;
+    bottom: 4px;
+    left: 4px;
+    padding: 3px 5px;
+    max-width: calc(100% - 8px);
+  }
+  .tile .opts,
+  .tile .hand {
+    top: 4px;
+    padding: 4px;
+  }
+  .tile .opts {
+    right: 4px;
+  }
+  .tile .hand {
+    left: 4px;
+  }
+  .tile .stack > span:not(.avatar) {
+    position: absolute;
+    clip-path: inset(100%);
+  }
+}
+.top,
+.dock {
+  flex: none;
+}
+.top .signal.unknown {
+  color: #a4afc0;
+}
+.signal.poor,
+.signal.lost {
+  color: #ff977e;
+}
+.top select {
+  width: 140px;
+  font-size: 14px;
+}
+.top .mob {
+  display: none;
+}
+.top .icon {
+  padding: 0;
+}
+.extra {
+  display: none;
+}
+.ctrl {
+  position: relative;
+}
+.ctrl .row {
+  gap: 0;
+}
+.ctrl button {
+  background: #292e38 !important;
+}
+.ctrl button.on {
+  background: var(--primary) !important;
+}
+.ctrl button.off {
+  background: #642837 !important;
+}
+.ctrl button:first-child {
+  width: 52px;
+}
+.c0 button:first-child,
+.c1 button:first-child {
+  border-radius: 13px 0 0 13px;
+}
+.ctrl button.pick {
+  width: 28px;
+  border-radius: 0 13px 13px 0;
+  border-left: 1px solid #444b56;
+}
+.badge {
+  background: var(--primary);
+  padding: 2px 6px;
+  border-radius: 10px;
+  font-size: 11px;
+  position: absolute;
+  top: -6px;
+  right: -6px;
+}
+.banner {
+  background: #23334e;
+  color: white;
+  text-align: center;
+  padding: 4px;
+}
+.floating {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.floating > div {
+  padding: 10px 16px;
+  background: #161922e6;
+  animation: enter 0.2s;
+  border-radius: 14px;
+  margin: 4px;
+}
+.chat {
+  animation: enter 0.18s;
+  min-height: 0;
+}
+.chat .msgs {
+  overflow: auto;
+  overflow-anchor: none;
+  margin: 12px 0;
+}
+.chat .msg {
+  gap: 8px;
+  margin: 10px 0 20px;
+}
+.msg .icon {
+  width: 30px;
+  height: 34px;
+}
+.msg .spacer {
+  width: 34px;
+}
+.msg.mine strong {
+  color: var(--blue);
+}
+.msg .like {
+  height: 30px;
+}
+.msg .like[aria-pressed="true"] {
+  background: #3658a1;
+}
+.composer {
+  padding: 4px 8px;
+  gap: 5px;
+}
+.composer input {
+  flex: 1;
+  font-size: 14px;
+}
+.composer button {
+  padding: 0;
+}
+.chat > div:first-child {
+  margin-bottom: 8px;
+}
+@media (max-width: 900px) {
+  .call {
+    padding-inline: 10px;
+  }
+  .top .mob {
+    display: flex;
+    padding: 0 7px;
+  }
+  .top {
+    gap: 5px;
+  }
+  .top .icon {
+    width: 30px;
+  }
+  .top .red {
+    font-size: 12px;
+    padding: 0 7px;
+  }
+  .ctrl button.pick {
+    display: none;
+  }
+  .ctrl button:first-child {
+    width: 46px;
+    border-radius: 14px;
+  }
+  .extra {
+    display: flex;
+  }
+  .dock {
+    gap: clamp(5px, 2.8vw, 14px);
+  }
+  .leave {
+    margin-left: 0;
+  }
+  .chat {
+    display: flex;
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    width: 100%;
+    padding: 12px;
+  }
+  .gallery {
+    gap: 6px;
+  }
+  .top .signal {
+    margin: 0;
+  }
+  .call .ctrl button svg + svg {
+    display: block;
+  }
+}
+@media (max-width: 360px) {
+  .leave {
+    padding: 0 9px;
+    gap: 5px;
+  }
+  .dock {
+    gap: 7px;
+  }
+  .top strong {
+    font-size: 13px;
+  }
+}
+@media (max-height: 510px) {
+  .top {
+    height: 48px;
+  }
+  .dock {
+    height: 62px;
+  }
+  .ctrl small {
+    display: none;
+  }
+  .leave {
+    margin: 0;
+  }
+  .strip {
+    flex-basis: 32%;
+  }
+  .chat {
+    position: fixed;
+    inset: 0;
+    height: 100dvh;
+    width: 100%;
+    z-index: 5;
+  }
+  .stage {
+    container-type: normal;
+  }
+}
+
+.gallery.portrait {
+  grid-template: 1.22fr 1fr 1fr / 1fr 1fr;
+}
+.portrait .tile:first-child,
+.portrait .tile:last-child {
+  grid-column: span 2;
+}
+.room button:focus-visible {
+  outline-color: #8bb2ff;
+}
+@media (max-width: 900px) {
+  .call .top .mob {
+    padding-inline: 6px;
+  }
+  .call .top .red {
+    padding-inline: 6px;
+  }
+}
+
+.tile.speaking::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  border: 3px solid #5790ff;
+  border-radius: inherit;
+}
+.call .opts,
+.ctrl button,
+.call .pick {
+  touch-action: manipulation;
+}
+.call .chat .msg .icon {
+  width: 36px;
+  height: 40px;
+}
+.call .chat .msg .like {
+  min-width: 40px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+@media (max-width: 900px) {
+  .call .opts {
+    width: 42px;
+    height: 42px;
+  }
+  .call .chat .msg .icon {
+    width: 44px;
+    height: 44px;
+  }
+}
+@media (max-height: 510px) {
+  .strip .opts {
+    height: 30px;
+    width: 30px;
+  }
+  .strip .tag {
+    left: 2px;
+    font-size: 10px;
+    padding: 1px 4px;
+    max-width: calc(100% - 38px);
+  }
+}

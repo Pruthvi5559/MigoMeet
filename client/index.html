@@ -3,10 +3,33 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <script>
+      const root = document.documentElement;
+      function applyTheme() {
+        let theme = "system";
+        try {
+          theme = localStorage.getItem("migo.theme") || theme;
+          root.dataset.reduce = localStorage.getItem("migo.reduce") || "false";
+        } catch {}
+        root.dataset.theme =
+          theme === "system"
+            ? matchMedia("(prefers-color-scheme:dark)").matches
+              ? "dark"
+              : "light"
+            : theme;
+        root.style.background = root.dataset.theme === "dark" ? "#111318" : "#f7f9fc";
+      }
+      applyTheme();
+      matchMedia("(prefers-color-scheme:dark)").addEventListener("change", applyTheme);
+      window.addEventListener("storage", applyTheme);
+    </script>
     <title>MigoMeet</title>
   </head>
-  <body class="bg-slate-50 text-slate-900 overflow-x-hidden">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

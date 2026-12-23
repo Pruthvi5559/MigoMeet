@@ -1,41 +1,57 @@
-import { MessageSquareIcon } from 'lucide-react'
-import React from 'react'
-
-const SessionsChatTab = ({messages = []}) => {
-
-    if(messages.length === 0){
-        return (
-            <div className='h-full flex flex-col items-center justify-center
-            text-slate-400 text-sm py-12'>
-                <MessageSquareIcon className='w-8 h-8 mb-2 text-slate-300' />
-                <p>No chat messages were recorded in this meeting session. </p>
-            </div>
-        )
+import { useState } from "react";
+import { useApi } from "../../hooks/workspace";
+import Message from "../Message";
+export default function Transcript({ initial, path }) {
+  const call = useApi(),
+    [data, set] = useState(initial),
+    [query, search] = useState(""),
+    [pending, wait] = useState(false),
+    [failed, fail] = useState(false);
+  async function load(q, before) {
+    wait(true);
+    fail(false);
+    try {
+      const { meeting } = await call(path, { params: { q, before } });
+      set(before ? { ...meeting, messages: [...meeting.messages, ...data.messages] } : meeting);
+      search(q);
+    } catch {
+      fail(true);
+    } finally {
+      wait(false);
     }
-
+  }
   return (
-    <div className='space-y-3'>
-        {messages.map((msg, idx)=>(
-            <div key={idx} className='bg-slate-50 p-3.5 rounded-2xl border
-            border-slate-100'>
-                <div className='flex items-center justify-between mb-1'>
-                    <span className='text-xs font-semibold text-slate-800'>
-                        {msg.senderName}
-                    </span>
-
-                    <span className='text-[10px] text-slate-400'>
-                        {new Date(msg.timestamp).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                        })}
-                    </span>
-                </div>
-                <p className='text-sm text-slate-700 font-normal leading-relaxed'>{msg.text}</p>
-            </div>
-        ))}
-
+    <div className="stack">
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          load(new FormData(e.currentTarget).get("q"));
+        }}
+      >
+        <input
+          type="search"
+          aria-label="Search transcript"
+          name="q"
+          placeholder="Message or sender"
+          maxLength={255}
+        />
+        <button disabled={pending}>Search</button>
+      </form>
+      {pending && <p role="status">Loading messages…</p>}
+      {failed && <p role="alert">Could not load messages. Try again.</p>}
+      {data.nextBefore && (
+        <button disabled={pending} onClick={() => load(query, data.nextBefore)}>
+          Load older messages
+        </button>
+      )}
+      {!data.messages.length && (query ? "No matching messages." : "No messages in this meeting.")}
+      {data.messages.map((m) => (
+        <div key={m.id}>
+          <strong>{m.senderName}</strong> <small>{new Date(m.timestamp).toLocaleString()}</small>
+          <Message text={m.text} />
+        </div>
+      ))}
     </div>
-  )
+  );
 }
-
-export default SessionsChatTab

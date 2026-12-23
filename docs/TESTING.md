@@ -16,7 +16,7 @@ git diff --check
 
 The integration suite requires loopback networking and headless browser execution. It injects synthetic configuration and replaces the Neon driver before loading application modules. Its lazy SQL adapter executes the application's schema and statements against disposable PGlite, including two schema initialization passes. The server uses a real ephemeral HTTP listener, Socket.IO and local LiveKit token signing. Clerk verification, webhook decoding, user lookup and LiveKit RoomService methods are fixtures. The browser starts Vite with fixture aliases, proxies API and Socket.IO to that listener, and uses mock media publications. No configured Neon project, Clerk tenant or LiveKit service is required for tests. Do not use npm start or sync-users as a substitute for the isolated suite.
 
-## Actual run
+## Historical stability run at 7d03def
 
 - 14 passed, 0 failed, 0 skipped in 27.94 seconds. Node emitted its experimental module mocking warning.
 - server/test/policy.test.js ran two unit cases for limits, code shape and duration boundaries, plus an offline smoke test creating and closing a real LiveKit core room with the video extension.
@@ -60,3 +60,17 @@ Pass refers to the isolated setup above. Partial denotes the closest simulation 
 ## Staging follow-up
 
 Use disposable accounts, a dedicated Neon branch and a separate LiveKit project. Validate email and social registration, multi-factor redirects, logout across tabs, webhook signatures, profile changes, renewal and paid claims. Run two browsers with real devices and confirm remote speech and video, independent permission denial, unplugging hardware, browser Stop Sharing, host controls and device indicators after leaving. Repeat during packet loss and a server restart. Race creation from independent database connections. Check premium capacity and long histories before load-sensitive releases.
+
+## Redesign verification
+
+Use the commands above from the repository root. The suite still uses PGlite, Clerk stubs and the socket server. The updated browser case checks an invalid meeting before opening the landing page. New meeting opens a creation dialog, and each valid entry now reaches a local preview before Join meeting. Capture is provided by canvas and an audio context in the fixture. Fixture participant video posters use the generated landing illustration. The shared-screen fixture tests attachment and layout with a blank stream.
+
+The browser test checks horizontal overflow at 320×568, 375×667, 390×844, 430×932, 768×1024, 1024×768, 1280×720, 1366×768, 1440×900, 1920×1080 and 844×390. To save representative images, set MIGO_SHOTS to a local output directory before running the tests. It is optional. Desktop, tablet and phone captures use 1440, 768 and 390 px widths. Responsive checks do not guarantee absence of every possible overlap.
+
+New tests cover code and invitation normalization, role and date filters, sorting, search across pages, transcript filtering and full-room preflight. The browser exercises real React controls including preview cleanup, camera denial, four-person roster, pin/unpin with audio attachment counts, moderation, sharing, persisted chat, leave versus host end, shared-link restoration, theme and device defaults. See [the implementation report](UI_UX_REDESIGN_REPORT.md) for results and [accessibility notes](ACCESSIBILITY.md) for scope.
+
+### Final run on 2026-12-23
+
+All 16 cases passed in 72.35 seconds with zero failures, skips or cancellations. The Edge workflow verified link creation for later, keyboard submission of that invitation, persisted microphone defaults, preview release when returning to the dashboard and rejection of ended rooms before capture. Client and server lint, the Vite build and git diff --check also passed.
+
+A separate local Playwright preload ran axe-core 4.14.1 before each 390 and 1440 px screenshot, including the desktop chat capture. All 17 results had empty violation arrays. The ordinary npm test command does not include this external scanner. To reproduce the accessibility check, use the fixture's review function and desktop chat checkpoint, inject axe.min.js into each loaded page with page.addScriptTag and evaluate axe.run with the tags in [the accessibility review](ACCESSIBILITY.md). Check violations independently of the test runner exit code.

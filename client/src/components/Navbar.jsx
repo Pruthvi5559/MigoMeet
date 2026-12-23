@@ -1,80 +1,75 @@
-import React from 'react'
-import { Link, useLocation } from 'react-router-dom'
-import { AstroidIcon, HistoryIcon, LayoutDashboardIcon } from 'lucide-react'
-import { UserButton, useUser } from '@clerk/react'
-
-const Navbar = () => {
-    const { isSignedIn, user } = useUser();
-    const location = useLocation()
-    const userName = user?.fullName || user?.firstName || user?.primaryEmailAddress?.emailAddress?.split("@")[0] || "User";
-
+import { useState } from "react";
+import { Link, NavLink } from "react-router-dom";
+import { UserButton, useAuth } from "@clerk/react";
+import { Menu, Settings } from "lucide-react";
+import { Logo, Theme, Modal, Icon } from "./UI";
+export default function Navbar({ marketing = false, simple = false }) {
+  const [open, set] = useState(false),
+    { isSignedIn } = useAuth();
+  const links = marketing ? (
+    <>
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#plans">Pricing</a>
+    </>
+  ) : (
+    <>
+      <NavLink to="/dashboard">Dashboard</NavLink>
+      <NavLink to="/sessions">Sessions</NavLink>
+      <NavLink to="/pricing">Pricing</NavLink>
+    </>
+  );
   return (
-    <header className="w-full max-w-7xl mx-auto bg-white/90 backdrop-blur
-    xl:rounded-b-xl sticky top-0 z-40 px-6 py-4 flex items-center justify-between border border-slate-200">
-        {/** Brand Logo & Navigation Links */}
-        <div className='flex items-center gap-6'>
-            <Link to='/dashboard' className='flex items-center gap-1.5'>
-            <img src='/logo.svg' alt='MigoMeet Logo' className='size-6.5' />
-            <span className='text-2xl font-medium tracking-tight text-slate-900 flex items-center'>
-                MigoMeet<span className='text-primary'>.</span>
-            </span>
-            </Link>
-
-            { isSignedIn && (
-                <nav className='hidden md:flex items-center gap-1.5 ml-2'>
-                    <Link to="/dashboard"
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all
-                    flex items-center gap-1.5 ${
-                        location.pathname === '/dashboard'
-                        ? "ring ring-blue-100 bg-blue-50 text-slate-800"
-                        : "text-slate-500 hover:text-slate-900 hover:bg-slate-50"
-                    }`} >
-                        <LayoutDashboardIcon className='w-3.5 h-3.5' />
-                        Dashboard
-                    </Link>
-
-                    <Link to="/sessions"
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all
-                    flex items-center gap-1.5 ${
-                        location.pathname === '/sessions'
-                        ? "ring ring-blue-100 bg-blue-50 text-slate-800"
-                        : "text-slate-500 hover:text-slate-900 hover:bg-slate-50"
-                    }`} >
-                        <HistoryIcon className='w-3.5 h-3.5' />
-                        Sessions
-                    </Link>
-
-                    <Link to="/pricing"
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all
-                    flex items-center gap-1.5 ${
-                        location.pathname === '/pricing'
-                        ? "ring ring-blue-100 bg-blue-50 text-slate-800"
-                        : "text-slate-500 hover:text-slate-900 hover:bg-slate-50"
-                    }`} >
-                        <AstroidIcon className='w-3.5 h-3.5' />
-                        Pricing
-                    </Link>
-                </nav>
-            )}
-
-        </div>
-        {/** Right Profile / UserButton */}
-        {isSignedIn && (
-            <div className= 'flex items-center gap-4'>
-                <Link to='/sessions' className='md:hidden text-xs font-medium text-slate-600
-                hover:text-primary flex items-center gap-1'>
-                    <HistoryIcon className='w-4 h-4' />
-                    Sessions
-                </Link>
-                <span className='font-medium hidden sm:inline tracking-wide
-                text-sm text-slate-700'>Welcome, {userName}</span>
-
-                <Link to='/pricing' className='md:hidden text-xs'>Pricing</Link>
-                <UserButton afterSignOutUrl="/login" />
-            </div>
+    <header>
+      <div className="row wrap">
+        <Logo to={marketing ? "/" : "/dashboard"} />
+        {!marketing && <span className="grower" />}
+        {!simple && (
+          <>
+            <nav>{links}</nav>
+            <span className="grower" />
+          </>
         )}
+        {marketing ? (
+          <>
+            <Link to={isSignedIn ? "/dashboard" : "/login"}>{isSignedIn ? "Dashboard" : "Sign in"}</Link>
+            <Link className="blue btn desk" to="/register">
+              Get started
+            </Link>
+          </>
+        ) : (
+          <>
+            {!simple && (
+              <div className="row tools desk">
+                <Theme compact />
+                <Link aria-label="Settings" className="btn icon plain" to="/settings">
+                  <Settings />
+                </Link>
+              </div>
+            )}
+            <UserButton afterSignOutUrl="/login" />
+          </>
+        )}
+        {!simple && (
+          <Icon label="Open navigation" className="mob" onClick={() => set(true)}>
+            <Menu />
+          </Icon>
+        )}
+        {open && (
+          <Modal title="Menu" onClose={() => set(false)}>
+            <div
+              className="stack"
+              onClick={(e) => {
+                if (e.target.closest("a")) set(false);
+              }}
+            >
+              {links}
+              {!marketing && <Link to="/settings">Settings</Link>}
+            </div>
+            <Theme />
+          </Modal>
+        )}
+      </div>
     </header>
-  )
+  );
 }
-
-export default Navbar

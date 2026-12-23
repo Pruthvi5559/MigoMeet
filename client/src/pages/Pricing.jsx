@@ -1,21 +1,43 @@
-import React from 'react'
-import {PricingTable} from '@clerk/react'
-
-export const Pricing = () => {
+import { PricingTable, useClerk } from "@clerk/react";
+import { FAQ } from "../components/UI";
+import Usage from "../components/Usage";
+export function Pricing() {
+  const clerk = useClerk();
   return (
-    <div className='max-w-4xl mx-auto w-full min-h-[calc(100vh-7rem)] flex flex-col gap-5
-    items justify-center p-8'>
-      <div className='mb-8'>
-        <h1 className='text-3xl font-medium tracking-tight text-slate-900 '>
-          Upgrade your plan.
-        </h1>
-        <p className='text-sm text-slate-500 mt-1'>
-          Choose the plan that's right for you and unlock all the features of MigoMeet. 
-        </p>
-
-        <PricingTable />
+    <main className="wrap narrow stack space">
+      <h1>Plans and billing</h1>
+      <div className="panel row flow spread">
+        <Usage />
+        <button onClick={() => clerk.openUserProfile()}>Manage subscription</button>
       </div>
-      
-    </div>
-  )
+      <section className="comparison">
+        <article className="panel">
+          <h2>Free</h2>
+          <p>30 meetings per month · 10 people per meeting</p>
+        </article>
+        <article className="panel">
+          <h2>Premium</h2>
+          <p>Unlimited meetings · 100 people per meeting</p>
+        </article>
+      </section>
+      <h2>Available plans</h2>
+      <PricingTable />
+      <FAQ
+        items={[
+          [
+            "What counts toward my limit?",
+            "Each room you create counts once. Joining a meeting or returning to one does not use another meeting.",
+          ],
+          [
+            "When does my allowance reset?",
+            "Free accounts can create 30 meetings per calendar month, based on server time.",
+          ],
+          [
+            "Where can I see billing details?",
+            "Select Manage subscription to access your account and review available billing options.",
+          ],
+        ]}
+      />
+    </main>
+  );
 }
