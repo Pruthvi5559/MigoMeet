@@ -190,7 +190,7 @@ function Call({ meeting, initial, prefs, change, user, finish }) {
       <div className="row top">
         <h1 className="sr-only">{meeting.title}</h1>
         <div className="desk">
-          <img src="/logo.svg" width="36" alt="MigoMeet" />
+          <img src="/favicon.svg" className="h-9 w-auto" alt="MigoMeet" />
         </div>
         <strong aria-hidden="true" className="cut">
           {meeting.title}

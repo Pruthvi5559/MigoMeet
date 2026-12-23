@@ -1327,7 +1327,11 @@
     text-decoration: underline;
   }
   .logo img {
-    width: 36px;
+    height: 36px;
+    width: auto;
+  }
+  :root[data-theme="dark"] .logo img {
+    content: url("/favicon.svg");
   }
   .error {
     color: var(--error);
@@ -1432,7 +1436,7 @@
       margin-inline: auto;
     }
     .logo img {
-      width: 31px;
+      height: 31px;
     }
     .wrap {
       margin-inline: auto;
