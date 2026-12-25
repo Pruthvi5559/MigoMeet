@@ -75,6 +75,7 @@ export function roomCluster(io, rooms) {
             await broadcast(seat.room,"user-left",{socketId:peer.socketId,user:peer});
             await evict(seat.room,peer).catch(report);
         }
+        await sql`DELETE FROM meeting_requests WHERE expires_at<now()-interval '1 minute' OR EXISTS(SELECT 1 FROM meetings WHERE meeting_id=room AND status<>'active')`;
         await sql`DELETE FROM meeting_signals WHERE created_at < NOW()-interval '2 minutes'`;
     }
 

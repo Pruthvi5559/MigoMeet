@@ -7,6 +7,7 @@ import { socket } from "../config/socket";
 export const useChat = (roomId, user, notify) => {
   const userId = user?.id;
 
+  const [pending,queue]=useState(null);
   const [loaded, mark] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   const [before, setBefore] = useState(null);
@@ -48,6 +49,7 @@ export const useChat = (roomId, user, notify) => {
       );
     };
     const handleMessageReactions = ({ messageId, reactions }) => {
+ queue(p=>String(p?.messageId)===String(messageId)?null:p);
       setMessages((previous) =>
         previous.map((message) =>
           String(message.id) === String(messageId)
@@ -95,12 +97,16 @@ export const useChat = (roomId, user, notify) => {
     [roomId, userId],
   );
 
-  const toggleMessageReaction = useCallback(
-    (messageId, emoji) => {
+
+ const toggleMessageReaction = useCallback(
+    async (messageId, emoji) => {
       if (!socket.connected || !roomId || !user?.id || !messageId) return;
-      socket.emit("toggle-message-reaction", { roomId, messageId, emoji });
+      if(pending)return;
+ queue({messageId,emoji});
+ const ok=await socket.timeout(6500).emitWithAck("toggle-message-reaction",{roomId,messageId,emoji}).catch(()=>false);
+ queue(null);if(!ok)toast.error("Reaction not confirmed. Try again.",{id:"reaction"});
     },
-    [roomId, user?.id],
+    [roomId, user?.id,pending],
   );
 
   const toggleChat = useCallback(() => {
@@ -113,7 +119,18 @@ export const useChat = (roomId, user, notify) => {
     historyError,
     marker,
     loaded,
-    messages,
+    retryHistory:async ()=>{
+ if(!socket.connected||!await socket.timeout(8000).emitWithAck("retry-history",{roomId}).catch(()=>false))toast.error("History still unavailable.");
+ },
+ messages:pending?messages.map(m=>{
+ if(m.id!==pending.messageId)return m;
+ const existing=m.reactions?.find(r=>r.emoji===pending.emoji);
+ const ids=existing?.userIds||[];
+ const userIds=ids.includes(userId)?ids.filter(id=>id!==userId):[...ids,userId];
+ const reactions=(m.reactions||[]).filter(r=>r!==existing);
+ if(userIds.length)reactions.push({emoji:pending.emoji,count:userIds.length,userIds});
+ return {...m,reactions}
+ }):messages,
     loadingOlder,
     loadOlder: before
       ? () => {

@@ -10,6 +10,24 @@ export default function Usage({ upgrade = false }) {
         <State error={error} retry={retry} />
       </aside>
     );
+  if (upgrade) {
+    return (
+      <aside className="allowance">
+        {data.monthlyLimit != null && (
+          <progress aria-label="Meetings this month" value={data.monthlyCount} max={data.monthlyLimit} />
+        )}
+        <span>
+          {data.monthlyCount}{" "}
+          {data.monthlyLimit == null
+            ? "meetings this month"
+            : "of " + data.monthlyLimit + " meetings used"}
+        </span>
+        <Link className="link row" to="/pricing">
+          {data.plan === "premium" ? "Premium" : "Free"} plan <ArrowRight size={15} />
+        </Link>
+      </aside>
+    );
+  }
   return (
     <aside>
       <h3>{data.plan === "premium" ? "Premium" : "Free"} plan</h3>
@@ -28,16 +46,6 @@ export default function Usage({ upgrade = false }) {
         />
       )}
       <p>Up to {data.maxParticipants} people per meeting</p>
-      {upgrade && data.monthlyLimit && (
-        <>
-          <hr />
-          <strong>Need more space?</strong>
-          <p>Host up to 100 people with unlimited monthly meetings.</p>
-          <Link className="link row" to="/pricing">
-            Explore Premium <ArrowRight size={18} />
-          </Link>
-        </>
-      )}
     </aside>
   );
 }

@@ -148,30 +148,6 @@ export function FAQ({ items }) {
     </section>
   );
 }
-export function Wave() {
-  return (
-    <svg aria-hidden="true" className="wave" viewBox="0 0 500 240" preserveAspectRatio="none">
-      {Array.from({ length: 32 }, (_, j) => (
-        <path
-          key={j}
-          d={
-            "M0 " +
-            (245 + j * 3) +
-            " Q190 " +
-            (260 - j * 5) +
-            " 290 " +
-            (145 + j * 2) +
-            " T550 " +
-            (-70 + 7 * j)
-          }
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.1"
-        />
-      ))}
-    </svg>
-  );
-}
 export class Boundary extends Component {
   state = { failed: false };
   static getDerivedStateFromError() {

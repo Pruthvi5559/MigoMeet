@@ -1,3 +1,4 @@
+import {snapshot,decide,validKey} from "./services/admission.js";
 import {roomCluster} from "./services/roomCluster.js";
 import {activePeer, admit, moderate, patchSeat, releaseSeat} from "./services/roomPresence.js";
 import {authorizeMedia, closeMedia, evict} from "./services/mediaAdmin.js";
@@ -8,7 +9,7 @@ import { upsertUser } from "./services/userSync.js";
 import { AccessToken } from "livekit-server-sdk";
 
 import {limits, meetingIdPattern} from "./services/meetingPolicy.js";
-const meetingReactions = new Set([String.fromCodePoint(0x1f44d), String.fromCodePoint(0x2764, 0xfe0f), String.fromCodePoint(0x1f602), String.fromCodePoint(0x1f44f), String.fromCodePoint(0x1f389)]);
+const meetingReactions = new Set(["👍","❤️","😂","👏","🎉","😮","🔥","🙌"]);
 
 const getClerkUser = async (userId) => {
     const existingUsers = await sql`SELECT id, name, image, deleted_at FROM users WHERE id = ${userId}`;
@@ -120,7 +121,7 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                             reply(false);
                             return;
                         }
-                        reply((await handler(payload)) === true);
+                        reply((await handler(payload)) ?? false);
                     } catch (error) {
                         reply(false);
                         socket.emit("meeting-action-error", {message:"Meeting action failed."});
@@ -149,9 +150,22 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
             return true;
         });
 
-        ordered("join-room", async ({ roomId, audioEnabled = true, videoEnabled = true } = {}) => {
+        ordered("admission-list",async ({roomId})=>currentUser.isHost && snapshot(roomId));
+ ordered("admission-update",async data=>{
+ if(!currentUser.isHost)return false;
+ const info=await snapshot(data.roomId);
+ if(!info)return false;
+ const result=await decide(data.roomId,currentUser.userId,data,info.capacity);
+ if(result?.policy)await broadcast(data.roomId,"access-policy",result.policy);
+ return result;
+ });
+ ordered("retry-history",async ()=>{
+ const page=await messagePage(meetingDbId,null,true);
+ socket.emit("chat-history",page.messages,page.nextBefore);return true;
+ });
+ ordered("join-room", async ({ roomId,attempt, audioEnabled = true, videoEnabled = true } = {}) => {
             try {
-                const meetings = await sql`SELECT m.id, m.host_id, m.status, u.plan FROM meetings m
+                const meetings = await sql`SELECT m.id, m.host_id, m.access_policy, m.status, u.plan FROM meetings m
                     JOIN users u ON u.id = m.host_id WHERE m.meeting_id = ${roomId}`;
                 if (meetings.length === 0) {
                     socket.emit("meeting-ended", { message: "Meeting not found." });
@@ -183,7 +197,8 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                 }
 
                 if (!socket.connected) return;
-                const admission = await admit(cluster.owner,roomId,{
+                const key=crypto.randomUUID();
+ const admission = await admit(cluster.owner,roomId,{
                     hostId: meeting.host_id,
                     image: authenticatedUser.image,
                     socketId: socket.id,
@@ -194,12 +209,14 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                     videoEnabled: videoEnabled === true,
                     audioLocked: false,
                     videoLocked: false,
-                },maxParticipants);
+                },maxParticipants,validKey(attempt)?attempt:"",key);
                 if (!admission.peer) {
                     socket.emit("meeting-ended",{message:"Meeting capacity reached or admission closed."});
                     return;
                 }
                 currentUser = admission.peer;
+ socket.emit("resume-key",key);
+ socket.emit("access-policy",meeting.access_policy);
 
                 if (socket.connected) socket.join(roomId);
                 roomParticipants.set(socket.id, currentUser);
@@ -258,16 +275,21 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
             });
         }
 
-        ordered("raise-hand",async ({roomId,raised})=>{
-            if (!isJoined() || typeof raised !== "boolean" || currentUser.raisedHand === raised) return;
-            if (!await patchSeat(roomId,socket.id,{raisedHand:raised})) return;
-            currentUser.raisedHand = raised;
-            await broadcast(roomId,"hand-raised",{
-                socketId:socket.id,userId:currentUser.userId,userName:currentUser.userName,raised,
-            });
-        });
-
-        ordered("moderate-participant",async ({roomId,targetSocketId,action})=>{
+async function hands(room,rows){
+ for(const {peer} of rows) await broadcast(room,"hand-raised",{...peer,raised:peer.raisedHand});
+ return true;
+ }
+ ordered("raise-hand",async ({roomId,raised})=>{
+ if(typeof raised!=="boolean")return false;
+ return hands(roomId,await sql`UPDATE meeting_seats SET peer=peer || jsonb_build_object('raisedHand',${raised}::boolean,'handOrder',CASE WHEN ${raised}::boolean THEN nextval('hand_order') END)
+ WHERE room=${roomId} AND socket_id=${socket.id} AND coalesce((peer->>'raisedHand')::boolean,false)<>${raised} RETURNING peer`);
+ });
+ ordered("lower-hands",async ({roomId,orders})=>{
+ if(!currentUser.isHost||!Array.isArray(orders)||orders.length>100||!orders.every(Number.isSafeInteger))return false;
+ return hands(roomId,await sql`UPDATE meeting_seats SET peer=peer || '{"raisedHand":false,"handOrder":null}'::jsonb
+ WHERE room=${roomId} AND (peer->>'handOrder')::bigint=ANY(${orders}::bigint[]) RETURNING peer`);
+ });
+         ordered("moderate-participant",async ({roomId,targetSocketId,action})=>{
             if (!isJoined() || !currentUser.isHost) {
                 socket.emit("meeting-action-error",{message:"Only the meeting host can moderate participants."});
                 return;
@@ -305,7 +327,8 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                 emoji,
                 createdAt: now,
             });
-        });
+        return true;
+});
 
         ordered("send-message", async ({ roomId, message } = {}) => {
             if (!isJoined() || roomId !== currentRoomId || typeof message?.text !== "string") return;
@@ -394,7 +417,8 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                         userIds: reaction.user_ids,
                     })),
                 });
-            } catch (error) {
+            return true;
+ } catch (error) {
                 console.error("Error updating message reaction", error.code);
                 socket.emit("meeting-action-error", { message: "Reaction could not be saved." });
             }
@@ -430,12 +454,12 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
             }
         });
 
-        socket.on("disconnect", () => {
+        socket.on("disconnect", reason => {
             const id = currentRoomId || joining;
-            if (id) enqueue(id, leave);
+            if (id) enqueue(id, ()=>leave(["transport close","transport error","ping timeout"].includes(reason)));
         });
 
-        async function leave() {
+        async function leave(reconnect) {
             if (!currentRoomId || !rooms.has(currentRoomId)) return;
             const roomId = currentRoomId;
             const roomParticipants = rooms.get(roomId);
@@ -445,7 +469,7 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
             }
             roomParticipants.delete(socket.id);
             if (!roomParticipants.size) rooms.delete(roomId);
-            const peer = await releaseSeat(roomId,socket.id,currentUser.userId);
+            const peer = await releaseSeat(roomId,socket.id,currentUser.userId,false,reconnect);
             if (!peer) return;
             await broadcast(roomId,"user-left",{socketId:socket.id,user:peer});
             if (!peer.removed) await evict(roomId,peer);

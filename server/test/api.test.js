@@ -109,19 +109,19 @@ function event(client, name) {
     });
   });
 }
-function peer(t, token, roomId, endpoint = url) {
+function peer(t, token, roomId, endpoint = url,attempt) {
   const client = connect(endpoint, { auth: { token }, transports: ["websocket"], forceNew: true });
   t.after(() => client.disconnect());
   client.on("connect", () => {
-    client.emit("join-room", { roomId });
-    client.emit("join-room", { roomId });
+    client.emit("join-room", { roomId,attempt });
+    client.emit("join-room", { roomId,attempt });
   });
   return client;
 }
 test("simultaneous joins, same account tabs, messages, reactions, moderation and end", async (t) => {
   const {
     meeting: { meetingId: roomId },
-  } = await api("meetings", "host", {});
+  } = await api("meetings", "host", {access:{mode:"open",before:true}});
   const host = peer(t, "host", roomId);
   const guest = peer(t, "guest", roomId);
   const tab = peer(t, "guest", roomId);
@@ -171,7 +171,7 @@ test("simultaneous joins, same account tabs, messages, reactions, moderation and
 test("free capacity, host departure and rejoin", async (t) => {
   const {
     meeting: { meetingId: roomId },
-  } = await api("meetings", "owner", {});
+  } = await api("meetings", "owner", {access:{mode:"open",before:true}});
   const owner = peer(t, "owner", roomId);
   await event(owner, "livekit-token");
   const clients = Array.from({ length: 9 }, (_, i) => peer(t, "p" + i, roomId));
@@ -199,7 +199,7 @@ test("session expiry disconnects the tab without a fresh token", async (t) => {
 test("transport interruption reconnects with one attendance record", async (t) => {
   const {
     meeting: { meetingId },
-  } = await api("meetings", "retry", {});
+  } = await api("meetings", "retry", {access:{mode:"open",before:true}});
   const client = peer(t, "retry", meetingId);
   await event(client, "livekit-token");
   const first = client.id;
@@ -217,7 +217,7 @@ test("new socket server restores history and removal decisions from PostgreSQL",
   const { setupSocketIO } = await import("../socket.js");
   const {
     meeting: { meetingId: roomId },
-  } = await api("meetings", "restart", {});
+  } = await api("meetings", "restart", {access:{mode:"open",before:true}});
   const host = peer(t, "restart", roomId);
   const guest = peer(t, "removed", roomId);
   await Promise.all([event(host, "livekit-token"), event(guest, "livekit-token")]);
@@ -264,9 +264,9 @@ test("mobile browser and React video tile lifecycle", async (t) => {
             WHERE m.meeting_id=${code}`;
     },
     async (code) => {
-      await Promise.all(
-        ["Marcus", "Hana", "Oliver"].map((name) => event(peer(t, name, code), "livekit-token")),
-      );
+      const guests=["Marcus","Hana","Oliver"].map(name=>({name,attempt:crypto.randomUUID()}));
+ for(const {name,attempt} of guests)assert.equal((await api("meetings/"+code+"/waiting",name,{action:"request",attempt})).state,"waiting");
+ return ()=>Promise.all(guests.map(({name,attempt})=>event(peer(t,name,code,url,attempt),"livekit-token")));
     },
   );
 });
@@ -277,7 +277,7 @@ test("session and live chat pagination have no gaps with tied timestamps", async
   assert.equal(list.meetings[0].messages, undefined);
   const more = await api("meetings/sessions?before=" + list.nextBefore, "quota");
   assert.equal(new Set([...list.meetings, ...more.meetings].map((m) => m.id)).size, 30);
-  const { meeting } = await api("meetings", "history", {});
+  const { meeting } = await api("meetings", "history", {access:{mode:"open",before:true}});
   const roomId = meeting.meetingId;
   await sql`INSERT INTO meeting_messages(meeting_id,sender_id,sender_name,text)
         SELECT ${meeting.id},'history','history','msg'||i FROM generate_series(1,105) i`;
@@ -316,7 +316,7 @@ test("two servers share seats, roster, chat, locks, removal and meeting end", as
   const endpoint = "http://127.0.0.1:" + http.address().port;
   const {
     meeting: { meetingId: roomId },
-  } = await api("meetings", "twoHost", {});
+  } = await api("meetings", "twoHost", {access:{mode:"open",before:true}});
   const host = peer(t, "twoHost", roomId);
   await event(host, "livekit-token");
   const joined = event(host, "user-joined");
@@ -325,7 +325,13 @@ test("two servers share seats, roster, chat, locks, removal and meeting end", as
   assert.equal(others[0].socketId, host.id);
   assert.equal((await joined).socketId, guest.id);
   assert.equal(await guest.timeout(2000).emitWithAck("media-ready", { roomId }), true);
-  const message = event(host, "receive-message");
+ const up=event(host,"hand-raised");
+ guest.emit("raise-hand",{roomId,raised:true});
+ const hand=await up;
+ const lowered=event(guest,"hand-raised");
+ assert.equal(await host.timeout(3000).emitWithAck("lower-hands",{roomId,orders:[hand.handOrder]}),true);
+ assert.equal((await lowered).raised,false);
+ const message = event(host, "receive-message");
   guest.emit("send-message", { roomId, message: { text: "across nodes" } });
   assert.equal((await message).text, "across nodes");
 
@@ -384,7 +390,7 @@ test("two servers share seats, roster, chat, locks, removal and meeting end", as
 });
 
 test("lease recovery frees orphan seats and closes only the final attendance", async (t) => {
-  const { meeting } = await api("meetings", "leaseOwner", {});
+  const { meeting } = await api("meetings", "leaseOwner", {access:{mode:"open",before:true}});
   const roomId = meeting.meetingId;
   const host = peer(t, "leaseOwner", roomId);
   await event(host, "livekit-token");
@@ -418,4 +424,73 @@ test("search, sorting and role filters span authorized pages", async () => {
   assert.equal(first.meetings[0].id, meeting.id);
   const more = await api(path + "sort=oldest&before=" + first.nextBefore, "searcher");
   assert.equal(new Set([...first.meetings, ...more.meetings].map((m) => m.id)).size, 25);
+});
+
+test("approval is private, single-use, cancellable and host controlled",async t=>{
+ const {meeting:{meetingId:roomId}}=await api("meetings","chief",{});
+ const attempt=crypto.randomUUID(), path="meetings/"+roomId+"/waiting";
+ const wait=(action,nonce=attempt,name="visitor")=>api(path,name,{action,attempt:nonce});
+ assert.equal((await wait("request")).state,"absent");
+ const host=peer(t,"chief",roomId);
+ await event(host,"livekit-token");
+ const rpc=(c,e,data={})=>c.timeout(3000).emitWithAck(e,{roomId,...data});
+ const list=()=>rpc(host,"admission-list");
+ const change=(action,ids,patch)=>rpc(host,"admission-update",{action,ids,patch});
+ assert.equal((await wait("status")).state,"waiting");
+ await event(peer(t,"visitor",roomId,url,attempt),"meeting-ended");
+ const ids=(await list()).requests.map(r=>r.id);
+ assert.equal(ids.length,1);
+ assert.equal((await change("settings",[],{locked:true})).policy.locked,true);
+ assert.equal((await wait("status")).state,"paused");
+ assert.equal((await change("admit",ids)).changed,0);
+ await change("settings",[],{locked:false});
+ assert.equal((await change("admit",ids)).changed,1);
+ assert.equal((await wait("status")).state,"approved");
+ await event(peer(t,"imposter",roomId,url,attempt),"meeting-ended");
+ const guest=peer(t,"visitor",roomId,url,attempt);
+ await event(guest,"livekit-token");
+ await event(peer(t,"visitor",roomId,url,attempt),"meeting-ended");
+ assert.equal(await rpc(guest,"admission-list"),false);
+ assert.equal(await rpc(guest,"admission-update",{action:"settings",patch:{mode:"open"}}),false);
+ assert.equal(await rpc(guest,"send-reaction",{emoji:"bogus"}),false);
+ const burst=await Promise.all(["🙌","😮","🔥"].map(emoji=>rpc(guest,"send-reaction",{emoji})));
+ assert.deepEqual(burst,[true,false,false]);
+ assert.equal(await rpc(guest,"retry-history"),true);
+ const hand=event(host,"hand-raised");
+ await rpc(guest,"raise-hand",{raised:true});
+ const orders=[(await hand).handOrder];
+ assert.equal(await rpc(guest,"lower-hands",{orders}),false);
+ const down=event(guest,"hand-raised");
+ await rpc(host,"lower-hands",{orders});
+ assert.equal((await down).raised,false);
+ const b=crypto.randomUUID();
+ await wait("request",b,"second");
+ const pending=(await list()).requests.map(r=>r.id);
+ await wait("cancel",b,"second");
+ assert.equal((await change("admit",pending)).changed,0);
+ const c=crypto.randomUUID();
+ await wait("request",c,"third");
+ await change("deny",(await list()).requests.map(r=>r.id));
+ assert.equal((await wait("status",c,"third")).state,"denied");
+});
+
+test("batch approval reserves capacity, expires and closes with the room",async t=>{
+ const {meeting:{meetingId:roomId}}=await api("meetings","moderator",{});
+ const path="meetings/"+roomId+"/waiting";
+ const host=peer(t,"moderator",roomId);
+ await event(host,"livekit-token");
+ const rpc=(event,data)=>host.timeout(5000).emitWithAck(event,{roomId,...data});
+ const attempts=Array.from({length:11},()=>crypto.randomUUID());
+ const status=(i,action="status")=>api(path,"waiting"+i,{action,attempt:attempts[i]});
+ for(let i=0;i<11;i++)assert.equal((await status(i,"request")).state,"waiting");
+ const ids=(await rpc("admission-list")).requests.map(r=>r.id);
+ assert.equal((await rpc("admission-update",{action:"admit",ids})).changed,9);
+ assert.equal((await rpc("admission-update",{action:"admit",ids})).changed,0);
+ assert.equal((await status(0)).state,"approved");
+ assert.equal((await status(10)).state,"waiting");
+ await sql`UPDATE meeting_requests SET expires_at=now()-interval '1 minute' WHERE room=${roomId} AND user_id='waiting0'`;
+ assert.equal((await status(0)).state,"expired");
+ assert.equal((await rpc("admission-update",{action:"admit",ids})).changed,1);
+ const end=event(host,"meeting-ended");host.emit("end-meeting",{roomId});await end;
+ assert.equal((await status(10)).state,"ended");
 });

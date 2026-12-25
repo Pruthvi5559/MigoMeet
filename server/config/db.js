@@ -93,4 +93,19 @@ export async function initDB(){
     )`;
     await sql`CREATE INDEX IF NOT EXISTS signals_owner ON meeting_signals(owner,id)`;
     await sql`CREATE INDEX IF NOT EXISTS signals_age ON meeting_signals(created_at)`;
+    // v2. Preserve direct entry on legacy rooms. New rooms default to host approval.
+    await sql`ALTER TABLE meetings ADD COLUMN IF NOT EXISTS access_policy jsonb NOT NULL DEFAULT '{"mode":"open","before":true}'`;
+    await sql`ALTER TABLE meetings ALTER COLUMN access_policy SET DEFAULT '{"mode":"approval","before":false}'`;
+    await sql`ALTER TABLE meeting_seats ADD COLUMN IF NOT EXISTS resume_key text`;
+    await sql`CREATE SEQUENCE IF NOT EXISTS hand_order`;
+    await sql`CREATE TABLE IF NOT EXISTS meeting_requests (
+        id bigserial PRIMARY KEY, room text NOT NULL REFERENCES meetings(meeting_id) ON DELETE CASCADE,
+        user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, attempt text NOT NULL,
+        state text NOT NULL CHECK(state IN ('waiting','approved','denied','cancelled','resume','used')),
+        requested_at timestamptz NOT NULL DEFAULT clock_timestamp(), decided_at timestamptz,
+        decided_by text, expires_at timestamptz NOT NULL DEFAULT clock_timestamp()+interval '75 seconds',
+        UNIQUE(room,user_id,attempt)
+    )`;
+    await sql`CREATE INDEX IF NOT EXISTS requests_room ON meeting_requests(room,state,id)`;
+    await sql`CREATE INDEX IF NOT EXISTS requests_expiry ON meeting_requests(expires_at)`;
 }

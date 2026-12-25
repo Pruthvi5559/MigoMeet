@@ -1,5 +1,5 @@
 export const ClerkProvider = ({ children }) => children;
-const user = { id: "browser", firstName: "Browser" };
+const user = { id: sessionStorage.fixture||"browser", firstName: sessionStorage.fixture||"Browser" };
 const getToken = async () => user.id;
 export const useAuth = () => ({
   isLoaded: true,

@@ -1,5 +1,11 @@
 # Verification guide
 
+## A + C visual regression checks
+
+Run `node --test client/test/*.test.js` from the repository root for meeting geometry and device tests. The isolated browser test below covers the lobby permission prompt, device recovery dialog, pin and unpin controls, and presentation alongside the existing account and meeting flows.
+
+Set `MIGO_SHOTS` to an absolute directory outside the repository before running the server suite to export desktop, tablet and mobile PNGs. This also exercises signed-out account pages, plan comparison, meeting preferences and populated dashboard history. Use an unset variable for the normal regression run. Screenshots use fixture identities, simulated media and Clerk substitutes. Confirm the actual sign-in and billing widgets in a configured staging environment before release.
+
 ## Reproduce
 
 Use Node 26.13.1 as tested, npm, and installed Microsoft Edge. The suite uses experimental node:test module mocking and playwright-core. To select an installed Chrome channel set TEST_BROWSER to chrome. Run from the repository root after installing both locked dependency sets.

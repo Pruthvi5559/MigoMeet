@@ -11,6 +11,10 @@ const generateMeetingId = () => {
 
 //create meeting
 export const createMeeting = async (req, res) => {
+  const policy = req.body?.access ?? {mode:"approval"};
+  if(!["approval","open"].includes(policy.mode)) return res.status(400).json({error:"Invalid meeting access."});
+  const access = JSON.stringify({mode:policy.mode,before:policy.mode==="open" && policy.before===true,
+    invite:policy.invite!==false,rejoin:policy.rejoin!==false,locked:false});
   const title = req.body?.title ?? "";
   if (typeof title !== "string" || title.trim().length > 255) {
     return res.status(400).json({ error: "Expected a title of up to 255 characters." });
@@ -22,8 +26,8 @@ export const createMeeting = async (req, res) => {
     sql`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`,
     sql`SELECT count(*)::int AS count FROM meetings
             WHERE host_id = ${userId} AND created_at >= date_trunc('month', NOW())`,
-    sql`INSERT INTO meetings(meeting_id, title, host_id)
-            SELECT ${generateMeetingId()}, ${title.trim() || "Instant Meeting"}, id
+    sql`INSERT INTO meetings(meeting_id, title, host_id, access_policy)
+            SELECT ${generateMeetingId()}, ${title.trim() || "Instant Meeting"}, id, ${access}::jsonb
             FROM users WHERE id = ${userId} AND deleted_at IS NULL
             AND (plan = 'premium' OR (SELECT count(*) FROM meetings
                 WHERE host_id = ${userId} AND created_at >= date_trunc('month', NOW())) < ${monthlyFreeLimit})
@@ -58,7 +62,7 @@ export const getMeeting = async (req, res) => {
   }
 
   const meetings = await sql`SELECT m.*, u.id as host_user_id, u.name as host_name,
-    u.email as host_email,u.plan,
+    u.plan,
     (SELECT count(*)::int FROM meeting_seats WHERE room=m.meeting_id AND expires_at>clock_timestamp()) AS seats,
     EXISTS(SELECT 1 FROM meeting_participants p WHERE p.meeting_id=m.id AND p.user_id=${req.user.id} AND p.removed_at IS NOT NULL) AS removed
     FROM meetings m JOIN users u ON m.host_id = u.id WHERE m.meeting_id = ${meetingId}`;
@@ -80,15 +84,15 @@ export const getMeeting = async (req, res) => {
       title: meeting.title,
       blocked: meeting.removed
         ? "The host removed you from this meeting."
-        : meeting.seats >= limits(meeting.plan).maxParticipants
-          ? "Meeting capacity reached. Try again later."
-          : null,
+        : meeting.seats>=limits(meeting.plan).maxParticipants?"Meeting capacity reached.":null,
+ full:!meeting.removed&&meeting.seats>=limits(meeting.plan).maxParticipants,
+      access: meeting.access_policy,
       status: meeting.status,
       createdAt: meeting.created_at,
       host: {
         id: meeting.host_user_id,
         name: meeting.host_name,
-        email: meeting.host_email,
+
       },
     },
   });

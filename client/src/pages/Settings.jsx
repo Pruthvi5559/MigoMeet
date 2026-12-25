@@ -1,3 +1,5 @@
+import { layouts } from "../components/meeting/layout";
+import { CircleUserRound, Mic, Video, Sun, SlidersHorizontal, Bell, Accessibility, CreditCard } from "lucide-react";
 import { useClerk, useUser } from "@clerk/react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -6,6 +8,16 @@ import { read, save } from "../utils";
 import { Avatar, Theme } from "../components/UI";
 import Devices from "../components/Devices";
 import Usage from "../components/Usage";
+const categories = {
+  Account: CircleUserRound,
+  Audio: Mic,
+  Video,
+  Appearance: Sun,
+  "Meeting preferences": SlidersHorizontal,
+  Notifications: Bell,
+  Accessibility,
+  Subscription: CreditCard,
+};
 export default function Settings() {
   const [prefs, change] = usePreferences(),
     { user } = useUser(),
@@ -30,23 +42,14 @@ export default function Settings() {
       <h1>Settings</h1>
       <div className="settings">
         <div className="choices">
-          {[
-            "Account",
-            "Audio",
-            "Video",
-            "Appearance",
-            "Meeting preferences",
-            "Notifications",
-            "Accessibility",
-            "Subscription",
-          ].map((s) => (
+          {Object.entries(categories).map(([s, Symbol]) => (
             <button
               className={s === section ? "pale" : "plain"}
               aria-pressed={s === section}
               key={s}
               onClick={() => set(s)}
             >
-              {s}
+              <Symbol size={19} aria-hidden="true" /> {s}
             </button>
           ))}
         </div>
@@ -88,8 +91,8 @@ export default function Settings() {
                   value={prefs.layout || "Automatic"}
                   onChange={(e) => change({ layout: e.target.value })}
                 >
-                  {["Automatic", "Speaker", "Grid", "Presentation"].map((l) => (
-                    <option key={l}>{l}</option>
+                  {layouts.map((l) => (
+                    <option key={l} value={l}>{l === "Grid" ? "Gallery" : l}</option>
                   ))}
                 </select>
               </label>
@@ -100,7 +103,9 @@ export default function Settings() {
               {toggle("arrivals", "People joining")}
               {toggle("departures", "People leaving")}
               {toggle("chat", "New chat messages")}
-              {toggle("hands", "Raised hands")}
+              {toggle("requestAlerts","Join request alerts")}
+ {toggle("requestSound","Join request sound",false)}
+ {toggle("hands", "Raised hands")}
               {toggle("reactions", "Meeting reactions")}
             </>
           )}

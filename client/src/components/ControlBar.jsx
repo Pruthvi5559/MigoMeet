@@ -1,3 +1,4 @@
+import {Palette} from "./meeting/Reactions";
 import {
   Mic,
   MicOff,
@@ -21,7 +22,7 @@ import toast from "react-hot-toast";
 export default function ControlBar({
   rtc: r,
   chat,
-  people,
+  waiting,people,
   togglePeople,
   menu,
   setMenu,
@@ -91,7 +92,7 @@ export default function ControlBar({
                 disabled={disabled || (!ready && i < 6)}
                 onClick={action}
               >
-                <Symbol size={22} />
+                <Symbol size={22} />{i===5&&(waiting||r.raisedHands.length)>0&&<span className="badge">{waiting||r.raisedHands.length}</span>}
                 {i === 6 && chat.unreadCount > 0 && <span className="badge">{chat.unreadCount}</span>}
               </Icon>
               {i < 2 && (
@@ -129,7 +130,7 @@ export default function ControlBar({
               {label}
             </button>
           ))}
-          {layoutSelect}
+          {leave.host&&<button onClick={()=>setMenu("Meeting access")}>Meeting access</button>}{layoutSelect}
           <button onClick={() => setMenu("Device settings")}>Device settings</button>
           <button onClick={() => setMenu("Meeting information")}>Meeting information</button>
         </Modal>
@@ -149,23 +150,7 @@ export default function ControlBar({
         </Modal>
       )}
       {menu === "Reactions" && (
-        <Modal title={menu} onClose={close}>
-          <div className="row flow">
-            {["👍", "❤️", "😂", "👏", "🎉"].map((emoji) => (
-              <Icon
-                label={"Send " + emoji}
-                key={emoji}
-                className="text-2xl"
-                onClick={() => {
-                  r.sendReaction(emoji);
-                  close();
-                }}
-              >
-                {emoji}
-              </Icon>
-            ))}
-          </div>
-        </Modal>
+        <Palette close={close} send={r.sendReaction}/>
       )}
       {menu === "Leave meeting?" && (
         <Modal title={menu} onClose={close}>

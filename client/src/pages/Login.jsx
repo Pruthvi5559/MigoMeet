@@ -28,36 +28,38 @@ const Login = ({ mode = "login" }) => {
       colorMutedForeground: "var(--muted)",
       colorInput: "var(--surface)",
       colorInputForeground: "var(--ink)",
-      borderRadius: "10px",
+      borderRadius: "14px",
       fontFamily: "inherit",
     },
     elements: {
       rootBox: { maxWidth: "100%" },
-      cardBox: { maxWidth: "100%", boxShadow: "none", border: "1px solid var(--line)" },
+      cardBox: { maxWidth: "100%", boxShadow: "none", border: "none" },
     },
   };
   return (
-    <main className="center min-h-dvh">
+    <main className="center auth">
       <div className="stack justify-items-center">
         <Logo />
-        <h1>{isRegister ? "Create your account" : "Welcome back"}</h1>
-        {isRegister ? (
-          <SignUp
-            appearance={appearance}
-            routing="path"
-            path="/register"
-            signInUrl={"/login" + suffix}
-            fallbackRedirectUrl={target}
-          />
-        ) : (
-          <SignIn
-            appearance={appearance}
-            routing="path"
-            path="/login"
-            signUpUrl={"/register" + suffix}
-            fallbackRedirectUrl={target}
-          />
-        )}
+        <section className="authBox stack justify-items-center">
+          <h1>{isRegister ? "Create your account" : "Welcome back"}</h1>
+          {isRegister ? (
+            <SignUp
+              appearance={appearance}
+              routing="path"
+              path="/register"
+              signInUrl={"/login" + suffix}
+              fallbackRedirectUrl={target}
+            />
+          ) : (
+            <SignIn
+              appearance={appearance}
+              routing="path"
+              path="/login"
+              signUpUrl={"/register" + suffix}
+              fallbackRedirectUrl={target}
+            />
+          )}
+        </section>
         <Link className="link" to="/">
           Back to home
         </Link>

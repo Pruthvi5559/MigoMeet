@@ -7,23 +7,28 @@ export function subscribeRoster(socket, peers, refreshRemoteUsers, setRaisedHand
     refreshRemoteUsers();
     const existingHands = existingUsers
       .filter((existingUser) => existingUser.raisedHand)
-      .map(({ socketId, userId, userName }) => ({ socketId, userId, userName }));
+      .sort((a,b)=>a.handOrder-b.handOrder).map(({ socketId, userId, userName,handOrder }) => ({ socketId, userId, userName,handOrder }));
     setRaisedHands(existingHands);
   };
   socket.on("all-users", allUsers);
 
+  let recent=0,total=0;
+ function notice(text){
+ const now=Date.now();total=now-recent<2000?total+1:1;recent=now;
+ toast(total>1?total+" changes in People":text,{id:"presence",duration:2600})
+ }
   const userJoined = (newUser) => {
     if (peers.current.has(newUser.socketId)) return;
     peers.current.set(newUser.socketId, newUser);
     refreshRemoteUsers();
-    if (prefs.arrivals !== false) toast(`${newUser.userName} joined the meeting`, { id: "arrival" });
+    if (prefs.arrivals !== false) notice(`${newUser.userName} joined the meeting`);
     if (newUser.raisedHand) {
       setRaisedHands((current) =>
         current.some((hand) => hand.socketId === newUser.socketId)
           ? current
           : [
               ...current,
-              { socketId: newUser.socketId, userId: newUser.userId, userName: newUser.userName },
+              { socketId: newUser.socketId, userId: newUser.userId, userName: newUser.userName,handOrder:newUser.handOrder },
             ],
       );
     }
@@ -44,7 +49,7 @@ export function subscribeRoster(socket, peers, refreshRemoteUsers, setRaisedHand
     refreshRemoteUsers();
     setRaisedHands((current) => current.filter((hand) => hand.socketId !== socketId));
     if (leftUser && prefs.departures !== false)
-      toast(`${leftUser.userName} left the meeting`, { id: "departure" });
+      notice(`${leftUser.userName} left the meeting`);
   };
   socket.on("user-left", userLeft);
 

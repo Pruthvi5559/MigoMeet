@@ -27,7 +27,6 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
   const [audioLocked, setAudioLocked] = useState(false);
   const [videoLocked, setVideoLocked] = useState(false);
   const [raisedHands, setRaisedHands] = useState([]);
-  const [reactions, setReactions] = useState([]);
 
   const roomRef = useRef(null);
   const peers = useRef(new Map());
@@ -93,7 +92,9 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
 
     let isMounted = true;
     const handlers = {};
-    const reactionTimers = new Set();
+    let attempt=initial.attempt;
+ handlers.key=key=>{attempt=key};
+ socket.on("resume-key",handlers.key);
 
     const release = () => {
       const room = roomRef.current;
@@ -216,10 +217,13 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
       settings.current,
     );
 
-    handlers.handRaised = ({ socketId, userId, userName, raised }) => {
-      if (raised && settings.current.hands !== false) {
+    let announced;
+    handlers.handRaised = ({ socketId, userId, userName, raised,handOrder }) => {
+      if(!raised&&announced===socketId)toast.dismiss("hand");
+ if (raised && settings.current.hands !== false && socketId!==socket.id) {
+ announced=socketId;
         toast((userName || "A participant") + " raised their hand", {
-          id: "hand-" + socketId,
+          id: "hand",
           duration: 3500,
         });
       }
@@ -227,23 +231,13 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
         raised
           ? current.some((hand) => hand.socketId === socketId)
             ? current
-            : [...current, { socketId, userId, userName }]
+            : [...current, { socketId, userId, userName,handOrder }].sort((a,b)=>a.handOrder-b.handOrder)
           : current.filter((hand) => hand.socketId !== socketId),
       );
     };
     socket.on("hand-raised", handlers.handRaised);
 
-    handlers.meetingReaction = (reaction) => {
-      if (settings.current.reactions === false) return;
-      const id = `${reaction.socketId}-${reaction.createdAt}`;
-      setReactions((current) => [...current, { ...reaction, id }]);
-      const timer = setTimeout(() => {
-        setReactions((current) => current.filter((item) => item.id !== id));
-        reactionTimers.delete(timer);
-      }, 4000);
-      reactionTimers.add(timer);
-    };
-    socket.on("meeting-reaction", handlers.meetingReaction);
+
 
     const applyModeration = async ({ action }) => {
       if (action === "mute-audio") {
@@ -300,7 +294,7 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
     socket.on("connect_error", handlers.connectError);
 
     handlers.joinRoom = () =>
-      socket.emit("join-room", {
+      socket.emit("join-room", {attempt,
         roomId,
         audioEnabled: desired.current.audio,
         videoEnabled: desired.current.video,
@@ -334,15 +328,12 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
       socket.off("refresh-session", handlers.refreshSession);
       socket.off("disconnect", release);
       release();
-      reactionTimers.forEach(clearTimeout);
-      reactionTimers.clear();
-      setRaisedHands([]);
-      setReactions([]);
+      socket.off("resume-key",handlers.key);setRaisedHands([]);
 
       socket.off("livekit-token", handlers.livekitToken);
       unsubscribeRoster();
       socket.off("hand-raised", handlers.handRaised);
-      socket.off("meeting-reaction", handlers.meetingReaction);
+
       socket.off("moderation-applied", handlers.moderationApplied);
       socket.off("participant-removed", handlers.participantRemoved);
       socket.off("meeting-ended", handlers.meetingEnded);
@@ -413,13 +404,18 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
 
   const toggleRaisedHand = () => {
     if (!socket.connected) return;
-    socket.emit("raise-hand", {
+    signal("raise-hand", {
       roomId,
       raised: !raisedHands.some((hand) => hand.socketId === socket.id),
     });
   };
 
-  const sendReaction = (emoji) => socket.connected && socket.emit("send-reaction", { roomId, emoji });
+  async function signal(event,data){
+ if(!socket.connected||!await socket.timeout(5000).emitWithAck(event,{roomId,...data}).catch(()=>false))
+ toast.error("Action not confirmed. Try again shortly.",{id:"signal"});
+ else if(event==="lower-hands")toast.success("Hand queue updated.",{id:"hand"});
+ }
+ const sendReaction=emoji=>signal("send-reaction",{emoji});
   const moderateParticipant = (targetSocketId, action) => {
     if (!socket.connected) return;
     return socket
@@ -453,7 +449,7 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
     audioLocked,
     videoLocked,
     raisedHands,
-    reactions,
+    lower:orders=>signal("lower-hands",{orders}),
     toggleRaisedHand,
     sendReaction,
     moderateParticipant,

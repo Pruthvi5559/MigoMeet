@@ -1,4 +1,5 @@
 import { PricingTable, useClerk } from "@clerk/react";
+import { Check } from "lucide-react";
 import { FAQ } from "../components/UI";
 import Usage from "../components/Usage";
 export function Pricing() {
@@ -13,11 +14,25 @@ export function Pricing() {
       <section className="comparison">
         <article className="panel">
           <h2>Free</h2>
-          <p>30 meetings per month · 10 people per meeting</p>
+          <p className="row">
+            <Check size={18} />
+            30 meetings per month
+          </p>
+          <p className="row">
+            <Check size={18} />
+            Up to 10 people per meeting
+          </p>
         </article>
         <article className="panel">
           <h2>Premium</h2>
-          <p>Unlimited meetings · 100 people per meeting</p>
+          <p className="row">
+            <Check size={18} />
+            Unlimited meetings
+          </p>
+          <p className="row">
+            <Check size={18} />
+            Up to 100 people per meeting
+          </p>
         </article>
       </section>
       <h2>Available plans</h2>

@@ -58,23 +58,10 @@
   container-type: inline-size;
 }
 .gridArea {
-  display: flex;
+  position: relative;
   flex: 1;
-  flex-direction: column;
-  gap: 10px;
+  min-width: 0;
   min-height: 0;
-}
-.gallery {
-  display: grid;
-  flex: 1;
-  gap: 10px;
-  min-height: 0;
-}
-.gridArea > .tile {
-  flex: 1;
-}
-.strip {
-  flex: 0 0 min(21%, 145px);
 }
 .tag {
   max-width: calc(100% - 24px);
@@ -295,9 +282,7 @@
     width: 100%;
     padding: 12px;
   }
-  .gallery {
-    gap: 6px;
-  }
+
   .top .signal {
     margin: 0;
   }
@@ -330,9 +315,7 @@
   .leave {
     margin: 0;
   }
-  .strip {
-    flex-basis: 32%;
-  }
+
   .chat {
     position: fixed;
     inset: 0;
@@ -345,13 +328,6 @@
   }
 }
 
-.gallery.portrait {
-  grid-template: 1.22fr 1fr 1fr / 1fr 1fr;
-}
-.portrait .tile:first-child,
-.portrait .tile:last-child {
-  grid-column: span 2;
-}
 .room button:focus-visible {
   outline-color: #8bb2ff;
 }
@@ -369,7 +345,7 @@
   position: absolute;
   pointer-events: none;
   inset: 0;
-  border: 3px solid #5790ff;
+  border: 2px solid #428aff;
   border-radius: inherit;
 }
 .call .opts,
@@ -396,15 +372,158 @@
     height: 44px;
   }
 }
-@media (max-height: 510px) {
-  .strip .opts {
-    height: 30px;
-    width: 30px;
+
+.call {
+  background: #0b1326;
+  font-family: Urbanist, "Segoe UI", sans-serif;
+  padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
+}
+.call button { font-family: inherit; }
+.call .chat, .call dialog { background: #16233a; }
+.call .stage { gap: 12px; }
+.call .gridArea > .tile {
+  position: absolute;
+  background: #060d1b;
+  outline: none;
+  touch-action: pan-y;
+}
+.call .gridArea .tile:fullscreen {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0;
+}
+.cameraView, .presentationView {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.presentationView { touch-action: none; }
+.call .shareActions {
+  position: absolute;
+  top: 5px;
+  right: 58px;
+  gap: 4px;
+}
+.call .shareActions button, .call .floatingSelf > button {
+  background: #0b1326cb;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+.call .floatingSelf { box-shadow: 0 3px 15px #0006; }
+.call .floatingSelf .tag { max-width: calc(100% - 52px); }
+.call .moveSelf, .call .sizeSelf {
+  position: absolute;
+  touch-action: none;
+  cursor: move;
+  top: 3px;
+  left: 3px;
+}
+.call .sizeSelf { inset: auto 3px 3px auto; cursor: ew-resize; }
+.call .floatingSelf .hand { left: 46px; }
+.cameraDivider {
+  position: absolute;
+  width: 18px;
+  height: 100%;
+  cursor: ew-resize;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  color: #dce7fa;
+  background: linear-gradient(#344767,#344767) center / 2px 100% no-repeat;
+}
+.cameraDivider svg { background: #344767; border-radius: 6px; height: 44px; }
+.cameraDivider:is(:hover,:focus-visible) svg { background: var(--primary); }
+.cameraDivider:focus-visible { outline: 2px solid #82afff; }
+.pageTools, .focusTools { position: absolute; gap: 5px; font-size: 14px; }
+.pageTools { justify-content: center; font-variant-numeric: tabular-nums; }
+.focusTools { height: 44px; }
+.call .focusTools button, .call .pageTools button {
+  height: 42px;
+  min-width: 42px;
+  padding-inline: 8px;
+  background: #202d45;
+  white-space: nowrap;
+  flex: none;
+}
+.call .pageTools button { padding: 0; }
+.call .layoutChoices {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 8px;
+}
+.call .layoutChoices button {
+  flex-direction: column;
+  height: 78px;
+  padding: 4px;
+  font-size: 14px;
+  border: 1px solid #465573;
+}
+.call .layoutChoices button[aria-pressed=true] {
+  background: #1b3976;
+  border: 2px solid #82afff;
+}
+.call dialog input[type=checkbox] { width: 22px; height: 22px; accent-color: #215ce4; }
+.call dialog input[type=range] { width: 100%; accent-color: #528bff; }
+.call .compactToggle { display: none; }
+@media (min-width: 901px) {
+  .call { padding-inline: 16px; }
+  .call .top { height: 72px; }
+  .call .dock { height: 86px; }
+}
+@media (max-height: 510px) and (orientation: landscape) {
+  .call .compactToggle {
+    display: flex;
+    align-self: center;
+    font-size: 12px;
+    min-height: 28px;
+    height: 28px;
+    background: transparent;
   }
-  .strip .tag {
-    left: 2px;
-    font-size: 10px;
-    padding: 1px 4px;
-    max-width: calc(100% - 38px);
+  .compactRoom .top, .compactRoom .dock { display: none; }
+  .call .top { height: 44px; }
+  .call .dock { height: 56px; }
+}
+@media (max-width: 380px) {
+  .call .layoutChoices { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .call .top .signal, .call .top span[title] { display: none; }
+  .call .dock { gap: 4px; }
+  .call .leave { font-size: 0; gap: 0; width: 46px; }
+}
+@container (width < 195px) or (height < 115px) {
+  .gridArea .tile .tag { max-width: calc(100% - 50px); padding: 2px 5px; gap: 4px; }
+  .tile .shareActions { right: auto; left: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .call *, .call *::before, .call *::after { transition: none !important; animation: none !important; }
+}
+.call .focusTools .cut { min-width: 0; }
+.call dialog select { width: auto; }
+.call .pageTools { gap: 3px; font-size: 12px; }
+.call .pageTools .icon { width: 42px; }
+.call .tile .tag { pointer-events: none; }
+.call .gridArea .tile:has(.presentationView) { background: #05060a; }
+.call .tile:has(.presentationView) .opts { right: 6px; top: 5px; }
+.call .tile:has(.presentationView) .tag { max-width: calc(100% - 16px); }
+.call .tile:has(.presentationView):not(:hover,:focus-within) :is(.opts,.shareActions,.tag) {
+  opacity: .75;
+}
+@media (hover: hover) {
+  .call .tile:has(.presentationView):not(:hover,:focus-within) :is(.opts,.shareActions,.tag) {
+    opacity: 0;
   }
+}
+@media (max-width: 900px) {
+  .call .pageTools .icon, .call .focusTools .icon { height: 44px; width: 44px; }
+  .call .layoutChoices button { white-space: normal; }
+}
+.call:has(.expandedTile) :is(.top,.dock,.compactToggle,.stage > .chat,.floating),
+.gridArea:has(.expandedTile) > :not(.expandedTile) {
+  display: none;
+}
+.call .gridArea > .expandedTile {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
 }

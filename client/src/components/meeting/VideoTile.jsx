@@ -1,94 +1,125 @@
+import { attachTrack } from "./attachTrack";
 import { memo, useRef, useEffect, useState } from "react";
-import { MicOff, Mic, AudioLines, Hand, Ellipsis, SignalLow, MonitorUp } from "lucide-react";
+import { MicOff, Mic, AudioLines, Hand, Ellipsis, SignalLow, MonitorUp, Pin, Maximize, RotateCcw } from "lucide-react";
 import { Avatar, Icon, Modal } from "../UI";
+import { clamp } from "./layout";
 import toast from "react-hot-toast";
+
+const origin = {scale:1,x:0,y:0};
+
+function useZoom(resetId, track) {
+  const [saved, save] = useState({});
+  const view = saved.track === track && saved.id === resetId ? saved.view : origin;
+  const set = view => save({view,track,id:resetId});
+  const gesture = useRef(null);
+  function points(e) {
+    const [a,b=a] = e.touches;
+    return {
+      x:(a.clientX+b.clientX)/2, y:(a.clientY+b.clientY)/2,
+      span:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),
+    };
+  }
+  function start(e) {
+    if (!e.touches.length) { gesture.current = null; return; }
+    gesture.current = {...points(e),view};
+  }
+  function move(e) {
+    const base = gesture.current;
+    if (!base || !e.touches.length) return;
+    const next = points(e);
+    const {width,height,left,top} = e.currentTarget.getBoundingClientRect();
+    const scale = clamp(base.view.scale*(base.span ? next.span/base.span : 1),1,5);
+    const factor = scale/base.view.scale;
+    function pan(length, offset, initial, now, prior) {
+      const limit = (scale-1)/2;
+      return clamp(prior*factor+(now-initial+(initial-offset-length/2)*(1-factor))/length,-limit,limit);
+    }
+    set({scale,x:pan(width,left,base.x,next.x,base.view.x),y:pan(height,top,base.y,next.y,base.view.y)});
+  }
+  return {
+    handlers:{onTouchStart:start,onTouchMove:move,onTouchEnd:start,onTouchCancel:() => { gesture.current=null; }},
+    transform:"translate("+view.x*100+"%,"+view.y*100+"%) scale("+view.scale+")",
+    zoomed:view.scale>1,
+    reset:() => set(origin),
+  };
+}
+
 function VideoTile({
-  track,
-  name,
-  image,
-  local,
-  screen,
-  mirror,
-  hand,
-  host,
-  speaking,
-  quality,
-  muted,
-  camera,
-  pin,
-  tileKey,
-  pinned,
+  track, name, image, local, mirror, screen, camera, hand, host, speaking, quality,
+  muted, pin, tileKey, pinned, measure, fill, setFill, left, top, width, height, zIndex, children, resetId,
 }) {
-  const ref = useRef(null),
-    box = useRef(null);
+  const ref = useRef(null), box = useRef(null);
   const [open, set] = useState(false);
+  const [full, setFull] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const zoom = useZoom(resetId,track);
   useEffect(() => {
     const node = ref.current;
     if (!track || !node) return;
-    track.attach(node);
-    return () => track.detach(node);
-  }, [track, camera]);
+    return attachTrack(track, node, ratio => measure(tileKey,ratio));
+  }, [track, camera, measure, tileKey]);
+  useEffect(() => {
+    if (!full) return;
+    const sync = () => setFull(document.fullscreenElement === box.current);
+    document.addEventListener("fullscreenchange",sync);
+    return () => document.removeEventListener("fullscreenchange",sync);
+  }, [full]);
+  useEffect(() => {
+    if (!expanded) return;
+    const exit = e => {
+      if (e.key === "Escape" && !e.target.closest("dialog")) setExpanded(false);
+    };
+    document.addEventListener("keydown",exit);
+    return () => document.removeEventListener("keydown",exit);
+  }, [expanded]);
   async function expand() {
     set(false);
+    if (expanded || !document.fullscreenEnabled) { setExpanded(!expanded); return; }
     try {
       if (document.fullscreenElement === box.current) await document.exitFullscreen();
-      else await box.current.requestFullscreen();
+      else { await box.current.requestFullscreen(); setFull(true); }
     } catch {
-      toast.error("Fullscreen unavailable.");
+      setExpanded(true);
+      toast("Using the expanded meeting view.");
     }
   }
+  const activity = screen ? "Screen" : muted ? "Muted" : speaking ? "Speaking" : "Microphone on";
   return (
-    <div className={"tile " + (speaking && !screen ? "speaking" : "")} ref={box}>
+    <div data-camera={screen?undefined:tileKey} className={"tile " + (speaking && !screen ? "speaking " : "") + (children ? "floatingSelf " : "") + (expanded ? "expandedTile" : "")}
+      ref={box} style={{left,top,width,height,zIndex}}>
       {track && camera ? (
-        <video
-          ref={ref}
-          muted
-          autoPlay
-          playsInline
-          className={screen ? "presentation" : local && mirror ? "mirror" : ""}
-        />
+        <div className={screen ? "presentationView" : "cameraView"} {...(screen ? zoom.handlers : {})}>
+          <video ref={ref} muted autoPlay playsInline
+            className={screen ? "presentation" : local && mirror ? "mirror" : ""}
+            style={screen ? {transform:zoom.transform} : {objectFit:fill ? "cover" : "contain"}}/>
+        </div>
       ) : (
         <div className="stack justify-items-center">
-          <Avatar name={name} image={image} />
-          <span>{camera ? "Connecting video…" : "Camera Off"}</span>
+          <Avatar name={name} image={image}/>
+          <span>{camera ? "Connecting video." : "Camera Off"}</span>
         </div>
       )}
       <div className="tag row">
-        {screen ? <MonitorUp /> : muted ? <MicOff /> : speaking ? <AudioLines /> : <Mic />}
-        <span className="cut">
-          {name}
-          {local ? " (you)" : ""}
-          {screen ? " · Screen" : host ? " · Host" : ""}
-        </span>
-        {["poor", "lost"].includes(quality) && <SignalLow aria-label="Weak connection" />}
+        {pinned && <Pin aria-label="Pinned"/>}
+        <span className="sr-only">{activity}</span>
+        {screen ? <MonitorUp/> : muted ? <MicOff/> : speaking ? <AudioLines/> : <Mic/>}
+        <span className="cut">{name}{local ? " (you)" : ""}{screen ? " · Screen" : host ? " · Host" : ""}</span>
+        {["poor","lost"].includes(quality) && <SignalLow aria-label="Weak connection"/>}
       </div>
-      {hand && !screen && (
-        <span role="img" className="hand" aria-label="Hand raised">
-          <Hand size={18} />
-        </span>
-      )}
-      <Icon
-        label={"Options for " + name + (screen ? " screen" : "")}
-        className="opts"
-        onClick={() => set(true)}
-      >
-        <Ellipsis size={18} />
+      {!!hand && !screen && <span role="img" className="hand" aria-label={"Hand raised, position "+hand}><Hand size={18}/>{hand}</span>}
+      <Icon label={"Options for " + name + (screen ? " screen" : "")} className="opts" onClick={() => set(true)}>
+        <Ellipsis size={18}/>
       </Icon>
+      {screen && <div className="shareActions row">
+        {zoom.zoomed && <Icon label="Reset zoom" onClick={zoom.reset}><RotateCcw size={17}/></Icon>}
+        <Icon label={full || expanded ? "Exit fullscreen" : "Expand screen"} onClick={expand}><Maximize size={17}/></Icon>
+      </div>}
+      {!full && !expanded && children}
       {open && (
         <Modal title={name} onClose={() => set(false)}>
-          <button
-            onClick={() => {
-              set(false);
-              pin(pinned ? null : tileKey);
-            }}
-          >
-            {pinned ? "Unpin" : "Pin"}
-          </button>
-          {document.fullscreenEnabled && (
-            <button onClick={expand}>
-              {document.fullscreenElement?.classList.contains("tile") ? "Exit fullscreen" : "Fullscreen"}
-            </button>
-          )}
+          <button onClick={() => { set(false); pin(pinned ? null : tileKey); }}>{pinned ? "Unpin" : "Pin"}</button>
+          {!screen && <button onClick={() => { setFill(tileKey,!fill); set(false); }}>{fill ? "Fit to frame" : "Fill frame"}</button>}
+          <button onClick={expand}>{full || expanded ? "Exit fullscreen" : "Fullscreen"}</button>
         </Modal>
       )}
     </div>

@@ -1,8 +1,9 @@
+import {Queue} from "./Admission";
 import { useState } from "react";
 import { X, Hand, MicOff, VideoOff, Ellipsis, Crown } from "lucide-react";
 import { Avatar, Modal, Icon } from "../UI";
 import toast from "react-hot-toast";
-export default function ParticipantList({ rtc: r, user, host, onClose }) {
+export default function ParticipantList({ gate,access,rtc: r, user, host, onClose }) {
   const [query, search] = useState(""),
     [target, set] = useState(null),
     [busy, wait] = useState(false),
@@ -43,7 +44,7 @@ export default function ParticipantList({ rtc: r, user, host, onClose }) {
         value={query}
         onChange={(e) => search(e.target.value)}
       />
-      <div className="msgs">
+      <div className="msgs"><Queue {...{gate,access,host,query}} rtc={r}/>
         {people
           .filter((p) => p.userName.toLowerCase().includes(query.toLowerCase()))
           .map((p) => (

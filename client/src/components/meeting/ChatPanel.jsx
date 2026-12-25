@@ -1,4 +1,5 @@
-import { Avatar, Icon, Modal } from "../UI";
+import {Palette} from "./Reactions";
+import { Avatar, Icon } from "../UI";
 import Message from "../Message";
 import { copy, time } from "../../utils";
 import { Copy, ArrowDown, SmilePlus } from "lucide-react";
@@ -6,13 +7,28 @@ import { SendIcon, SmileIcon, XIcon } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 const EmojiPicker = React.lazy(() => import("emoji-picker-react"));
 
-const messageReactionOptions = [
-  String.fromCodePoint(0x1f44d),
-  String.fromCodePoint(0x2764, 0xfe0f),
-  String.fromCodePoint(0x1f602),
-  String.fromCodePoint(0x1f44f),
-  String.fromCodePoint(0x1f389),
-];
+function Picker({anchor,close,choose}){
+ const ref=useRef(null);
+ React.useLayoutEffect(()=>{
+ const d=ref.current,v=window.visualViewport;
+ function place(){
+ const box=anchor.current?.getBoundingClientRect();
+ const top=v?.offsetTop||0, height=v?.height||innerHeight;
+ const mobile=innerWidth<700||height<500;
+ const bottom=mobile?top+height:box.top-10;
+ const h=Math.min(440,bottom-top-8);
+ Object.assign(d.style,{height:h+"px",top:bottom-h+"px",left:mobile?"0px":Math.max(4,Math.min(innerWidth-350,box.right-275))+"px",width:mobile?"100%":"344px"});
+ d.classList.toggle("short",h<300);
+ }
+ d.showModal();place();
+ v?.addEventListener("resize",place);v?.addEventListener("scroll",place);window.addEventListener("resize",place);
+ return ()=>{v?.removeEventListener("resize",place);v?.removeEventListener("scroll",place);window.removeEventListener("resize",place);d.close()}
+ },[anchor]);
+ return <dialog aria-label="Choose emoji" className="emojiSheet" ref={ref} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===ref.current)close()}}>
+ <div className="row spread"><strong>Emoji</strong><Icon label="Done choosing emoji" onClick={close}><XIcon size={18}/></Icon></div>
+ <React.Suspense fallback="Loading emoji…"><EmojiPicker theme="dark" emojiStyle="native" width="100%" height="100%" autoFocusSearch={false} previewConfig={{showPreview:false}} onEmojiClick={({emoji})=>choose(emoji)}/></React.Suspense>
+ </dialog>
+}
 
 const ChatPanel = ({
   isOpen,
@@ -26,7 +42,7 @@ const ChatPanel = ({
   peers,
   loaded,
   marker,
-  historyError,
+  historyError,retryHistory,
 }) => {
   const [text, setText] = useState("");
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
@@ -36,7 +52,20 @@ const ChatPanel = ({
   const list = useRef(null),
     position = useRef(0),
     input = useRef(null);
-  const latest = messages.at(-1)?.id;
+  const hold=useRef(null),caret=useRef([0,0]);
+ function stop(){clearTimeout(hold.current)}
+ useEffect(()=>stop,[]);
+ function closePicker(){
+ setIsEmojiPickerOpen(false);
+ requestAnimationFrame(()=>{input.current?.focus();input.current?.setSelectionRange(...caret.current)})
+ }
+ function insert(emoji){
+ const [start,end]=caret.current;
+ const next=text.slice(0,start)+emoji+text.slice(end);
+ if(next.length>4000)return;
+ caret.current=[start+emoji.length,start+emoji.length];setText(next);draftId.current=null;fail(false)
+ }
+ const latest = messages.at(-1)?.id;
   function bottom() {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }
@@ -68,7 +97,11 @@ const ChatPanel = ({
     }
   };
 
-  if (!isOpen) return null;
+  if(!isOpen){
+ if(popup)set(null);
+ if(isEmojiPickerOpen)setIsEmojiPickerOpen(false);
+ return null;
+ }
   return (
     <aside className="chat">
       <div className="row spread">
@@ -76,7 +109,6 @@ const ChatPanel = ({
         <Icon
           label="Close chat"
           onClick={() => {
-            scroll(false);
             onClose();
           }}
         >
@@ -88,7 +120,7 @@ const ChatPanel = ({
         className="msgs"
         role="log"
         onScroll={(e) => {
-          const el = e.currentTarget;
+          const el = e.currentTarget;savedScroll.current=el.scrollTop;
           scroll(el.scrollHeight - el.scrollTop - el.clientHeight > 60);
         }}
       >
@@ -104,7 +136,7 @@ const ChatPanel = ({
           </button>
         )}
         {historyError ? (
-          <p role="alert">History unavailable. Rejoin to reload it.</p>
+          <p role="alert">History unavailable. <button onClick={retryHistory}>Retry history</button></p>
         ) : (
           !messages.length && <p>{loaded ? "No messages yet. Start the conversation." : "Loading chat…"}</p>
         )}
@@ -118,7 +150,11 @@ const ChatPanel = ({
           return (
             <React.Fragment key={m.id}>
               {marker != null && marker === m.id ? <div className="link">New messages</div> : null}
-              <div className={"row msg " + (mine ? "mine" : "")}>
+              <div onPointerDown={e=>{
+ if(e.pointerType!=="touch"||e.target.closest("button,a"))return;
+ const anchor=e.currentTarget;
+ hold.current=setTimeout(()=>set({...m,anchor}),500)
+ }} onPointerUp={stop} onPointerCancel={stop} onPointerMove={stop} className={"row msg " + (mine ? "mine" : "")}>
                 {grouped ? (
                   <span className="spacer" />
                 ) : (
@@ -134,7 +170,9 @@ const ChatPanel = ({
                   <div className="row flow">
                     {m.reactions?.map((r) => (
                       <button
-                        key={r.emoji}
+                        key={r.emoji+"-"+r.count}
+ aria-label={r.emoji+" · "+r.count+" reactions"}
+ title={r.userIds?.map(id=>id===currentUser.id?"You":peers.find(p=>p.userId===id)?.userName).filter(Boolean).join(", ")}
                         className="like"
                         aria-pressed={r.userIds?.includes(currentUser.id)}
                         onClick={() => onToggleMessageReaction(m.id, r.emoji)}
@@ -144,7 +182,7 @@ const ChatPanel = ({
                     ))}
                   </div>
                 </div>
-                <Icon label="React or copy message" onClick={() => set(m)}>
+                <Icon label="React or copy message" onClick={e => set({...m,anchor:e.currentTarget})}>
                   <SmilePlus size={16} />
                 </Icon>
               </div>
@@ -153,21 +191,7 @@ const ChatPanel = ({
         })}
       </div>
       {popup && (
-        <Modal title="Message actions" onClose={() => set(null)}>
-          <div className="row flow">
-            {messageReactionOptions.map((e) => (
-              <Icon
-                key={e}
-                label={"React " + e}
-                onClick={() => {
-                  onToggleMessageReaction(popup.id, e);
-                  set(null);
-                }}
-              >
-                {e}
-              </Icon>
-            ))}
-          </div>
+        <Palette anchor={popup.anchor} close={()=>set(null)} send={emoji=>onToggleMessageReaction(popup.id,emoji)} selected={popup.reactions?.filter(r=>r.userIds.includes(currentUser.id)).map(r=>r.emoji)}>
           <button
             onClick={() => {
               copy(popup.text);
@@ -177,7 +201,7 @@ const ChatPanel = ({
             <Copy size={16} />
             Copy message
           </button>
-        </Modal>
+        </Palette>
       )}
       {away && (
         <button onClick={bottom}>
@@ -186,23 +210,7 @@ const ChatPanel = ({
         </button>
       )}
       {isEmojiPickerOpen && (
-        <Modal title="Emoji" onClose={() => setIsEmojiPickerOpen(false)}>
-          <React.Suspense fallback="Loading…">
-            <EmojiPicker
-              width="100%"
-              height="min(400px,55dvh)"
-              onEmojiClick={({ emoji }) => {
-                if (text.length + emoji.length <= 4000) {
-                  setText(text + emoji);
-                  draftId.current = null;
-                  fail(false);
-                }
-                setIsEmojiPickerOpen(false);
-                requestAnimationFrame(() => input.current?.focus());
-              }}
-            />
-          </React.Suspense>
-        </Modal>
+        <Picker anchor={input} close={closePicker} choose={insert}/>
       )}
       {failed && <p role="alert">Not confirmed. Retry with the send button.</p>}
       <form className="row composer" onSubmit={handleSubmit}>
@@ -219,7 +227,7 @@ const ChatPanel = ({
             fail(false);
           }}
         />
-        <Icon disabled={sending} label="Open emoji picker" onClick={() => setIsEmojiPickerOpen(true)}>
+        <Icon disabled={sending} label="Open emoji picker" onClick={() => {caret.current=[input.current.selectionStart,input.current.selectionEnd];setIsEmojiPickerOpen(true)}}>
           <SmileIcon />
         </Icon>
         <button

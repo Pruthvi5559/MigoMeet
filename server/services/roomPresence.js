@@ -4,26 +4,34 @@ import {sql} from "../config/db.js";
 // READ COMMITTED statement so contenders see the previous writer's commit.
 const lock = room => sql`SELECT id FROM meetings WHERE meeting_id=${room} FOR UPDATE`;
 
-export async function admit(owner,room,peer,capacity) {
+export async function admit(owner,room,peer,capacity,attempt="",resumeKey=null) {
     const {socketId,userId,userName} = peer;
     const [,inserted,,,roster] = await sql.transaction([
         lock(room),
-        sql`INSERT INTO meeting_seats(socket_id,owner,room,user_id,peer,expires_at)
+        sql`INSERT INTO meeting_seats(socket_id,owner,room,user_id,peer,expires_at,resume_key)
             SELECT ${socketId},${owner},m.meeting_id,u.id,
                 ${JSON.stringify(peer)}::jsonb || jsonb_build_object(
                     'audioLocked',COALESCE(p.audio_locked,false),
                     'videoLocked',COALESCE(p.video_locked,false),
                     'audioEnabled',${peer.audioEnabled}::boolean AND NOT COALESCE(p.audio_locked,false),
                     'videoEnabled',${peer.videoEnabled}::boolean AND NOT COALESCE(p.video_locked,false)),
-                clock_timestamp()+interval '45 seconds'
+                clock_timestamp()+interval '45 seconds',${resumeKey}
             FROM meetings m JOIN users u ON u.id=${userId}
             LEFT JOIN LATERAL (
                 SELECT * FROM meeting_participants WHERE meeting_id=m.id AND user_id=u.id
                 ORDER BY removed_at NULLS LAST,id LIMIT 1
             ) p ON true
             WHERE m.meeting_id=${room} AND m.status='active' AND u.deleted_at IS NULL
-              AND p.removed_at IS NULL AND
-              (SELECT count(*) FROM meeting_seats WHERE room=${room} AND expires_at>clock_timestamp()) < ${capacity}
+              AND p.removed_at IS NULL
+ AND (u.id=m.host_id OR (
+ m.access_policy->>'locked' IS DISTINCT FROM 'true' AND (
+ EXISTS(SELECT 1 FROM meeting_requests WHERE room=m.meeting_id AND user_id=u.id AND attempt=${attempt}
+ AND state='resume' AND expires_at>clock_timestamp() AND m.access_policy->>'rejoin' IS DISTINCT FROM 'false')
+ OR ((m.access_policy->>'before'='true' OR EXISTS(SELECT 1 FROM meeting_seats WHERE room=m.meeting_id AND user_id=m.host_id AND expires_at>clock_timestamp()))
+ AND (m.access_policy->>'mode'='open' OR EXISTS(SELECT 1 FROM meeting_requests WHERE room=m.meeting_id AND user_id=u.id AND attempt=${attempt}
+ AND state='approved' AND expires_at>clock_timestamp()))))))
+ AND
+              (SELECT count(*) FROM meeting_seats WHERE room=${room} AND expires_at>clock_timestamp()) < ${capacity}::int - CASE WHEN u.id<>m.host_id AND NOT EXISTS(SELECT 1 FROM meeting_seats WHERE room=m.meeting_id AND user_id=m.host_id AND expires_at>now()) THEN 1 ELSE 0 END
             RETURNING peer`,
         sql`INSERT INTO meeting_participants(meeting_id,user_id,name)
             SELECT m.id,s.user_id,${userName} FROM meeting_seats s JOIN meetings m ON m.meeting_id=s.room
@@ -35,14 +43,19 @@ export async function admit(owner,room,peer,capacity) {
             WHERE s.socket_id=${socketId} ORDER BY p.id LIMIT 1)`,
         sql`SELECT peer FROM meeting_seats WHERE room=${room} AND expires_at>clock_timestamp()
             AND socket_id<>${socketId} AND NOT (peer ? 'removed')`,
+ sql`UPDATE meeting_requests SET state='used' WHERE room=${room} AND user_id=${userId} AND (attempt=${attempt} OR state='waiting') AND state IN ('resume','approved','waiting') AND EXISTS(SELECT 1 FROM meeting_seats WHERE socket_id=${socketId})`,
     ]);
     return {peer:inserted[0]?.peer, others:roster.map(row=>row.peer)};
 }
 
-export async function releaseSeat(room,socketId,userId,expiredOnly=false) {
-    const [,deleted] = await sql.transaction([
+export async function releaseSeat(room,socketId,userId,expiredOnly=false,reconnect=false) {
+    const [,,deleted] = await sql.transaction([
         lock(room),
-        sql`DELETE FROM meeting_seats WHERE room=${room} AND socket_id=${socketId}
+        sql`INSERT INTO meeting_requests(room,user_id,attempt,state,expires_at)
+ SELECT room,user_id,resume_key,'resume',clock_timestamp()+interval '30 seconds' FROM meeting_seats
+ WHERE socket_id=${socketId} AND room=${room} AND ${reconnect}::boolean AND resume_key IS NOT NULL AND NOT (peer ? 'removed')
+ ON CONFLICT DO NOTHING`,
+ sql`DELETE FROM meeting_seats WHERE room=${room} AND socket_id=${socketId}
             AND (NOT ${expiredOnly}::boolean OR expires_at<=clock_timestamp()) RETURNING peer`,
         sql`UPDATE meeting_participants SET left_at=clock_timestamp()
             WHERE meeting_id=(SELECT id FROM meetings WHERE meeting_id=${room})

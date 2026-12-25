@@ -10,7 +10,8 @@ import {
   Signal,
   MicOff,
   AudioLines,
-  Keyboard,
+  ArrowDown,
+  ArrowUpRight,
   ArrowRight,
   History,
   MessagesSquare,
@@ -18,14 +19,13 @@ import {
 } from "lucide-react";
 import Navbar from "../components/Navbar";
 import Join from "../components/Join";
-import { Wave, Modal, FAQ, Logo } from "../components/UI";
+import { Modal, FAQ, Logo } from "../components/UI";
 function Preview() {
   return (
     <div className="demo" role="img" aria-label="Four-person meeting preview with speaker highlighting">
-      <Wave />
       <div className="mini" aria-hidden="true">
         <div className="minihead row">
-          Design check-in
+          <Video size={19} /> Design check-in
           <span className="grower" />
           <Signal size={16} />
           12:48
@@ -61,28 +61,28 @@ export default function Landing() {
   );
   return (
     <div className="landing">
-      <Navbar marketing />
-      <div className="clip">
+      <div className="skyHero">
+        <Navbar marketing />
         <main className="hero wrap">
           <section>
             <h1>
-              Better meetings.
+              One link.
               <br />
-              <em>Closer teams.</em>
+              <em>See you there.</em>
             </h1>
             <p>
-              Meet face to face, share your screen, and keep the conversation going. All in your browser.
+              Start a video call, share your screen and catch up with your team, right in your browser.
             </p>
             <div className="row ctas">
               {start}
               <button onClick={() => set(true)}>
-                <Keyboard size={20} />
-                Join a meeting
+                Join a meeting <ArrowUpRight size={19} />
               </button>
             </div>
           </section>
           <Preview />
         </main>
+        <a className="heroMore row" href="#how"><ArrowDown size={18} /> How it works</a>
       </div>
       <section id="features" className="benefits wrap">
         <div>

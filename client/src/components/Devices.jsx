@@ -1,63 +1,29 @@
+import {Entry} from "./meeting/Admission";
 import { useState, useEffect, useRef } from "react";
-import { Mic, MicOff, Video, VideoOff, Volume2, Eye } from "lucide-react";
+import { Mic, MicOff, Video, VideoOff, Volume2, Eye, SlidersHorizontal, AlertCircle } from "lucide-react";
 import toast from "react-hot-toast";
-import { Icon, Avatar } from "./UI";
+import { Icon, Avatar, Modal } from "./UI";
+import { alreadyGranted, startPreview, joinDevices } from "./previewMedia";
 
-const media = navigator.mediaDevices;
-const supportsOutput = typeof HTMLMediaElement.prototype.setSinkId === "function";
-const problems = {
-  NotAllowedError: "Permission denied. Allow access in your browser settings, then retry.",
-  NotFoundError: "No device found. Connect a device and retry.",
-  NotReadableError: "Device busy. Close other apps using it and retry.",
-  OverconstrainedError: "Selected device unavailable. Choose another device.",
-};
+const media = globalThis.navigator?.mediaDevices;
+const supportsOutput = typeof globalThis.HTMLMediaElement?.prototype.setSinkId === "function";
 
 function useCapture(kind, id, enabled) {
-  const [retry, set] = useState(0),
-    [result, update] = useState({});
+  const [retry, setRetry] = useState(0);
+  const [result, update] = useState({});
   const key = JSON.stringify([enabled, id, retry]);
   useEffect(() => {
-    if (!enabled) return;
-    let closed = false,
-      stream;
-    function stop() {
-      stream?.getTracks().forEach((t) => t.stop());
-    }
-    async function start() {
-      try {
-        if (!media?.getUserMedia) throw new Error();
-        stream = await media.getUserMedia({ [kind]: id ? { deviceId: { exact: id } } : true });
-        if (closed) {
-          stop();
-          return;
-        }
-        const track = stream.getTracks()[0];
-        track.onended = () => {
-          if (!closed) update({ key, error: "Device disconnected. Reconnect or choose another device." });
-        };
-        update({ key, stream });
-      } catch (e) {
-        if (!closed)
-          update({
-            key,
-            error: problems[e.name] || "Capture unavailable. Use HTTPS and a supported browser.",
-          });
-      }
-    }
-    start();
-    return () => {
-      closed = true;
-      stop();
-    };
+    if (enabled) return startPreview(media, kind, id, value => update({ key, ...value }));
   }, [key, enabled, kind, id]);
   return {
-    ...(result.key === key && (!result.stream || result.stream.active) ? result : {}),
-    retry: () => set((n) => n + 1),
+    ...(enabled && result.key === key && (!result.stream || result.stream.active) ? result : {}),
+    retry: () => setRetry(n => n + 1),
   };
 }
 function Meter({ stream }) {
   const bar = useRef(null);
   useEffect(() => {
+    bar.current.style.width = "0%";
     if (!stream || !window.AudioContext) return;
     const context = new AudioContext(),
       analyzer = context.createAnalyser();
@@ -111,7 +77,7 @@ async function testSound(id) {
     toast.error("Could not test speaker. Check the selected output.");
   }
 }
-export function Selectors({ prefs, change, audio, video, mode = "both" }) {
+export function Selectors({ prefs, change, audio, video, mode = "both", meter = true }) {
   const [list, set] = useState([]);
   useEffect(() => {
     let closed = false;
@@ -156,7 +122,7 @@ export function Selectors({ prefs, change, audio, video, mode = "both" }) {
             </option>
           ))}
         </select>
-        {kind === "audio" && audio && <Meter stream={audio} />}
+        {kind === "audio" && meter && audio && <Meter stream={audio} />}
         {kind === "speaker" && (
           <button className="plain link" onClick={() => testSound(prefs.speaker)}>
             Test
@@ -166,9 +132,13 @@ export function Selectors({ prefs, change, audio, video, mode = "both" }) {
     );
   });
 }
-export default function Devices({ prefs, change, name, image, children, join, mode = "both" }) {
-  const [mic, setMic] = useState(mode !== "video" && (!prefs.muted || !join)),
-    [camera, setCamera] = useState(mode !== "audio" && (!prefs.cameraOff || !join));
+export default function Devices(props) {
+  return props.join ? <Lobby {...props} /> : <DeviceSettings {...props} />;
+}
+
+function DeviceSettings({ prefs, change, name, image, children, mode }) {
+  const [mic, setMic] = useState(mode !== "video"),
+    [camera, setCamera] = useState(mode !== "audio");
   const audio = useCapture("audio", prefs.audio, mic),
     video = useCapture("video", prefs.video, camera);
   const ref = useRef(null);
@@ -177,7 +147,7 @@ export default function Devices({ prefs, change, name, image, children, join, mo
   }, [video.stream]);
   const pending = (mic && !audio.stream && !audio.error) || (camera && !video.stream && !video.error);
   return (
-    <div className={join ? "lobby" : "stack"}>
+    <div className="stack">
       <div className="cam">
         {video.stream ? (
           <video ref={ref} autoPlay muted playsInline className={prefs.mirror === false ? "" : "mirror"} />
@@ -231,19 +201,131 @@ export default function Devices({ prefs, change, name, image, children, join, mo
         {pending && (
           <p role="status">Waiting for device access. Turn devices off to continue without them.</p>
         )}
-        {join && (
-          <>
-            <button
-              className="join blue"
-              disabled={pending}
-              onClick={() => join({ audio: !!audio.stream, video: !!video.stream })}
-            >
-              Join meeting
-            </button>
-            <small>No one can see or hear you until you join.</small>
-          </>
-        )}
       </section>
+    </div>
+  );
+}
+
+function Lobby({ setHeading,access,code,person, prefs, change, name, image, children, join, back }) {
+  const wantMic = !prefs.muted;
+  const wantCamera = !prefs.cameraOff;
+  const [devices, setDevices] = useState(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const mic = !!devices?.audio;
+  const camera = !!devices?.video;
+  const audio = useCapture("audio", prefs.audio, mic);
+  const video = useCapture("video", prefs.video, camera);
+  const ref = useRef(null);
+  const prompt = !devices && (wantMic || wantCamera);
+  const pending = (mic && !audio.stream && !audio.error) || (camera && !video.stream && !video.error);
+  const failed = [["Microphone", audio], ["Camera", video]].filter(([, device]) => device.error);
+  const ready = joinDevices(audio.stream, video.stream);
+  const requested = wantMic && wantCamera ? "camera and microphone" : wantMic ? "microphone" : "camera";
+
+  useEffect(() => {
+    if (!prompt) return;
+    let cancelled = false;
+    alreadyGranted(navigator.permissions, wantMic, wantCamera).then(granted => {
+      if (granted && !cancelled) setDevices(current => current ?? { audio: wantMic, video: wantCamera });
+    });
+    return () => { cancelled = true; };
+  }, [prompt, wantMic, wantCamera]);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    node.srcObject = video.stream;
+    return () => { node.srcObject = null; };
+  }, [video.stream]);
+
+  function toggle(kind, label, device, On, Off) {
+    const enabled = devices?.[kind];
+    const live = ready[kind];
+    const action = device.error ? "Retry " + label : enabled ? "Turn " + label + " off" : "Turn " + label + " on";
+    return (
+      <Icon
+        label={action}
+        aria-pressed={live}
+        className={"circle " + (live ? "deviceLive" : "deviceOff")}
+        onClick={() => {
+          if (device.error) device.retry();
+          else setDevices(current => ({ ...current, [kind]: !current?.[kind] }));
+        }}
+      >
+        {live ? <On size={20} /> : <Off size={20} />}
+      </Icon>
+    );
+  }
+
+  return (
+    <div className="lobby">
+      <section className="previewGroup" aria-label="Device preview">
+        <div className="cam">
+          {prompt ? (
+            <div className="accessPrompt">
+              <div className="row" aria-hidden="true">
+                {wantCamera && <Video size={24} />}
+                {wantMic && <Mic size={24} />}
+              </div>
+              <h2>Allow {requested}</h2>
+              <p>Check your devices before joining, or join with them off.</p>
+              <button className="blue" onClick={() => setDevices({ audio: wantMic, video: wantCamera })}>
+                Allow access
+              </button>
+            </div>
+          ) : video.stream ? (
+            <>
+              <video ref={ref} autoPlay muted playsInline className={prefs.mirror === false ? "" : "mirror"} />
+              <span className="private row"><Eye size={15} /> Only you can see this</span>
+            </>
+          ) : (
+            <div className="previewPlaceholder">
+              <Avatar name={name} image={image} />
+              <span>{video.error ? "Camera unavailable" : camera ? "Waiting for camera access" : "Camera off"}</span>
+            </div>
+          )}
+        </div>
+        <div className="deviceTools row" role="group" aria-label="Preview controls">
+          {toggle("audio", "microphone", audio, Mic, MicOff)}
+          <Meter stream={audio.stream} />
+          {toggle("video", "camera", video, Video, VideoOff)}
+          <button className="devicePicker" title="Choose camera, microphone and speaker" aria-haspopup="dialog" onClick={() => setShowSettings(true)}>
+            <SlidersHorizontal size={17} /> Devices
+          </button>
+        </div>
+      </section>
+      <section className="joinPanel" aria-label="Meeting details">
+        {children}
+        <div className="joinActions">
+          {access?<Entry {...{setHeading,access,code,person,ready,join}}/>:<button className="join blue" aria-describedby="join-status" onClick={() => join(joinDevices(audio.stream, video.stream))}>Join meeting</button>}
+          <div id="join-status" className="deviceStatus" role="status">
+            {failed.length ? (
+              <button className="plain" aria-haspopup="dialog" onClick={() => setShowSettings(true)}>
+                <AlertCircle size={16} />
+                {failed.length === 2 ? "Both devices" : failed[0][0]} unavailable · Fix
+              </button>
+            ) : pending ? "Waiting for access. Join with ready devices." :
+              ready.audio && ready.video ? "Camera and microphone on" :
+              ready.audio ? "Camera off · Microphone on" :
+              ready.video ? "Camera on · Microphone off" : "Camera and microphone off"}
+          </div>
+          {back}
+        </div>
+      </section>
+      {showSettings && (
+        <Modal title="Device settings" onClose={() => setShowSettings(false)}>
+          <Selectors {...{ prefs, change }} audio={audio.stream} video={video.stream} meter={false} />
+          {failed.map(([title, device]) => (
+            <div key={title} role="alert">
+              <strong>{title}</strong>
+              <p>{device.error}</p>
+              <button className="plain link" onClick={device.retry}>Retry {title.toLowerCase()}</button>
+            </div>
+          ))}
+          {pending && <p role="status">Waiting for device access.</p>}
+          <button className="blue" onClick={() => setShowSettings(false)}>Done</button>
+        </Modal>
+      )}
     </div>
   );
 }

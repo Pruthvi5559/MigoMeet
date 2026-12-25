@@ -1,9 +1,10 @@
+import {AccessOptions} from "../components/meeting/Admission";
 import { useState } from "react";
 import { useUser } from "@clerk/react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, Video, AudioLines, ChevronDown, ChevronRight, Users } from "lucide-react";
+import { ArrowRight, Video, AudioLines, ChevronDown, Users } from "lucide-react";
 import { useApi, useLoad, useClock } from "../hooks/workspace";
-import { Wave, State, Modal } from "../components/UI";
+import { State, Modal } from "../components/UI";
 import Usage from "../components/Usage";
 import Join from "../components/Join";
 import { time, date, duration, copy, errorText } from "../utils";
@@ -12,7 +13,8 @@ export default function Dashboard() {
     now = useClock(),
     call = useApi(),
     go = useNavigate();
-  const [version, refresh] = useState(0);
+  const [access,policy]=useState({mode:"approval"});
+ const [version, refresh] = useState(0);
   const { data, error, retry } = useLoad("/sessions?recent=1");
   const [open, set] = useState(false),
     [busy, wait] = useState(false),
@@ -29,7 +31,7 @@ export default function Dashboard() {
       ((user?.fullName || name) + "’s meeting").slice(0, 255);
     const later = e.nativeEvent.submitter?.value === "later";
     try {
-      const { meeting } = await call("", { method: "POST", data: { title } });
+      const { meeting } = await call("", { method: "POST", data: { title,access } });
       const path = "/meeting/" + meeting.meetingId;
       if (later) show(location.origin + path);
       else go(path);
@@ -50,29 +52,33 @@ export default function Dashboard() {
   }
   return (
     <main className="home wrap">
-      <h1>
-        Good {now.getHours() < 12 ? "morning" : now.getHours() < 18 ? "afternoon" : "evening"}, {name}
-      </h1>
-      <p>
-        {now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })} · {time(now)}
-      </p>
-      <section className="actions">
-        <article>
-          <Wave />
-          <h2>Start a meeting</h2>
-          <p>Create a room and invite others.</p>
-          <button className="new" onClick={() => set(true)}>
-            <Video size={20} />
-            New meeting <ChevronDown size={16} />
-          </button>
-        </article>
-        <article>
-          <h2>Join a meeting</h2>
-          <p>Use a meeting code or invitation link.</p>
-          <Join />
-        </article>
+      <section className="welcome">
+        <div>
+          <h1>
+            Good {now.getHours() < 12 ? "morning" : now.getHours() < 18 ? "afternoon" : "evening"},
+            <span>{name}.</span>
+          </h1>
+          <div className="quickMeet">
+            <button className="blue" onClick={() => set(true)}>
+              <Video size={22} />
+              New meeting <ChevronDown size={17} />
+            </button>
+            <Join />
+          </div>
+          <Usage key={version} upgrade />
+        </div>
+        <div className="clock">
+          <time dateTime={now.toISOString()}>
+            {new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" })
+              .formatToParts(now)
+              .map(({ type, value }, index) =>
+                type === "dayPeriod" ? <small key={index}>{value}</small> : value,
+              )}
+          </time>
+          {now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}
+        </div>
       </section>
-      <section className="history">
+      <section className="recent">
         <div>
           <div className="row spread heading">
             <h2>Recent meetings</h2>
@@ -88,8 +94,8 @@ export default function Dashboard() {
               <p>Your recent meetings will appear here after you host or join one.</p>
             </div>
           ) : (
-            <div className="list">
-              {data.meetings.slice(0, 4).map((m) => {
+            <div className="recentList">
+              {data.meetings.slice(0, 3).map((m) => {
                 const live = m.status !== "ended",
                   details = "/sessions?meeting=" + m.meetingId;
                 return (
@@ -101,38 +107,15 @@ export default function Dashboard() {
                         {date(m.createdAt)} · {time(m.createdAt)}
                       </small>
                     </Link>
-                    <span
-                      role="img"
-                      className="people row"
-                      aria-label={m.participantCount + " participants"}
-                    >
-                      <Users size={16} />
-                      {m.participantCount}
+                    <span className="recordMeta">
+                      <Users size={14} aria-label="Participants" /> {m.participantCount} ·{" "}
+                      {live ? "Active" : duration(m.durationSeconds)}
                     </span>
-                    {live ? (
-                      <>
-                        <span className="active row">
-                          <u />
-                          Active
-                        </span>
-                        {m.canRejoin !== false && (
-                          <Link className="pale btn" to={"/meeting/" + m.meetingId}>
-                            Rejoin
-                          </Link>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <span className="duration" title="Ended">
-                          {duration(m.durationSeconds)}
-                        </span>
-                        <Link className="desk" to={details}>
-                          Details
-                        </Link>
-                      </>
-                    )}
-                    <Link to={details} aria-label={"Details for " + m.title}>
-                      <ChevronRight size={16} />
+                    <Link
+                      className="link row"
+                      to={live && m.canRejoin !== false ? "/meeting/" + m.meetingId : details}
+                    >
+                      {live && m.canRejoin !== false ? "Rejoin" : "Details"} <ArrowRight size={16} />
                     </Link>
                   </div>
                 );
@@ -140,7 +123,6 @@ export default function Dashboard() {
             </div>
           )}
         </div>
-        <Usage key={version} upgrade />
       </section>
       {open && (
         <Modal title="New meeting" onClose={close}>
@@ -163,7 +145,7 @@ export default function Dashboard() {
                 Meeting title (optional)
                 <input name="title" maxLength={255} placeholder="Team check-in" />
               </label>
-              <p>Creating a room counts toward your monthly usage, even if you join later.</p>
+              <AccessOptions policy={access} update={patch=>policy({...access,...patch})}/><p>Creating a room counts toward your monthly usage, even if you join later.</p>
               {failure && (
                 <p role="alert" className="error">
                   {failure} <Link to="/pricing">View plans</Link>

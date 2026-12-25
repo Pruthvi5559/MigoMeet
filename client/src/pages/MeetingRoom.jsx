@@ -1,3 +1,4 @@
+import {ReactionLayer} from "../components/meeting/Reactions";
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useUser, useAuth } from "@clerk/react";
@@ -10,12 +11,17 @@ import Navbar from "../components/Navbar";
 import Devices from "../components/Devices";
 import { Icon, Modal, Avatar, State } from "../components/UI";
 import ControlBar from "../components/ControlBar";
+import LayoutMenu from "../components/meeting/LayoutMenu";
+import { defaults } from "../components/meeting/layout";
 import VideoGrid from "../components/meeting/VideoGrid";
 import ParticipantList from "../components/meeting/ParticipantList";
 import ChatPanel from "../components/meeting/ChatPanel";
 import Loader from "../components/Loader";
 import { duration, copy, meetingCode } from "../utils";
 import "./room.css";
+import "./lobby.css";
+import {useAdmission} from "../hooks/useAdmission";
+import {AccessDialog,RequestAlert} from "../components/meeting/Admission";
 function Timer({ start }) {
   const now = useClock(1000);
   return (
@@ -43,7 +49,7 @@ export default function MeetingRoom() {
       Back to dashboard
     </Link>
   );
-  if (!code || error || meeting?.blocked)
+  if (!code || error || (meeting?.blocked&&!meeting.full))
     return (
       <main className="center">
         <div className="stack">
@@ -69,7 +75,7 @@ export default function MeetingRoom() {
           <h1>{outcome}</h1>
           <h2>{meeting.title}</h2>
           <Summary meeting={meeting} />
-          {(outcome === "You left the meeting" || outcome === "Media connection failed.") && (
+          {(outcome === "You left the meeting" || outcome === "Media connection failed."||outcome.includes("admission")) && (
             <a className="btn blue" href={"/meeting/" + code}>
               Check availability and rejoin
             </a>
@@ -84,25 +90,37 @@ export default function MeetingRoom() {
     );
   if (initial) return <Call {...{ meeting, initial, prefs, change, finish }} user={person} />;
   return (
-    <div className="prejoin screen">
+    <Prejoin access={meeting.host.id===person.id?null:meeting.access} {...{ prefs, change, join, person, code, back }} title={meeting.title}>
       <Navbar simple />
-      <main className="check wrap">
-        <div>
-          {back}
-          <Devices {...{ prefs, change, join }} name={person.name} image={person.image}>
-            <h1>{meeting.title}</h1>
-            <div className="row code">
+    </Prejoin>
+  );
+}
+
+export function Prejoin({ prefs, change, join, person, code, back, access, title, children }) {
+  const [heading,setHeading]=useState("");
+  return (
+    <div className="prejoin screen">
+      {children}
+      <main className="lobbyStage">
+        <Devices {...{ prefs, change, join, back, access, code, person,setHeading }} name={person.name} image={person.image}>
+          <h1>{heading||"Ready to join?"}</h1>
+          <div className="meetingSummary">
+            <h2 title={title}>{title}</h2>
+            <div className="row meetingCode">
               <code>{code}</code>
-              <Icon label="Copy link" onClick={() => copy(location.origin + "/meeting/" + code)}>
-                <Copy size={16} />
-              </Icon>
+              {access?.invite!==false&&<Icon label="Copy meeting link" onClick={() => copy(location.origin + "/meeting/" + code)}>
+                <Copy size={17} />
+              </Icon>}
             </div>
-            <div className="identity row">
-              <Avatar {...person} />
-              Joining as <strong className="cut">{person.name}</strong>
+          </div>
+          <div className="identity row">
+            <Avatar {...person} />
+            <div>
+              <span>Joining as</span>
+              <strong className="cut" title={person.name}>{person.name}</strong>
             </div>
-          </Devices>
-        </div>
+          </div>
+        </Devices>
       </main>
     </div>
   );
@@ -112,7 +130,8 @@ function Call({ meeting, initial, prefs, change, user, finish }) {
     id = meeting.meetingId,
     host = meeting.host.id === user.id;
   const [menu, setMenu] = useState(""),
-    [layout, setLayout] = useState(prefs.layout || "Automatic"),
+    [resetId, setResetId] = useState(0),
+    [compact, setCompact] = useState(false),
     [pinned, pin] = useState(null),
     [people, setPeople] = useState(false);
   const timer = useRef(null),
@@ -120,7 +139,9 @@ function Call({ meeting, initial, prefs, change, user, finish }) {
   useEffect(() => () => clearTimeout(timer.current), []);
   const done = useCallback((message) => finish(message || "Meeting unavailable"), [finish]);
   const r = useWebRTC(id, user, done, initial, getToken, prefs);
-  const chat = useChat(id, user, prefs.chat);
+  const gate=useAdmission(meeting,host,r.admitted,prefs);
+ const invite=host||gate.policy?.invite!==false;
+ const chat = useChat(id, user, prefs.chat);
   function togglePeople() {
     if (chat.isChatOpen) chat.toggleChat();
     setPeople(!people);
@@ -130,23 +151,15 @@ function Call({ meeting, initial, prefs, change, user, finish }) {
     chat.toggleChat();
   }
   const link = location.origin + "/meeting/" + id;
+  const options = { ...defaults, ...prefs };
+  function update(patch) {
+    if ((patch.layout && patch.layout !== "Focus only") || (patch.hideSelf && pinned === "local")) pin(null);
+    change(patch);
+  }
   const layoutSelect = (
-    <label className="row">
-      <LayoutGrid size={18} />
-      Layout
-      <select
-        aria-label="Layout"
-        value={layout}
-        onChange={(e) => {
-          pin(null);
-          setLayout(e.target.value);
-        }}
-      >
-        {["Automatic", "Grid", "Speaker", "Presentation"].map((l) => (
-          <option key={l}>{l}</option>
-        ))}
-      </select>
-    </label>
+    <button onClick={() => setMenu("Meeting layout")} aria-haspopup="dialog">
+      <LayoutGrid size={18} /> Layout
+    </button>
   );
   const leave = {
     host,
@@ -157,6 +170,18 @@ function Call({ meeting, initial, prefs, change, user, finish }) {
     },
   };
   const quality = r.quality;
+ const presenter=r.remoteUsers.find(p=>p.screenShareTrack)?.userName;
+ const reconnecting=useRef(false);
+ useEffect(()=>{
+ if(presenter)toast(presenter+" is sharing their screen",{id:"presenting"});
+ return ()=>toast.dismiss("presenting");
+ },[presenter]);
+ useEffect(()=>{
+ if(r.status==="Reconnecting")reconnecting.current=true;
+ if(r.status==="Connected"&&reconnecting.current){
+ reconnecting.current=false;toast.success("Connection restored",{id:"connection"})
+ }
+ },[r.status]);
   const panelOpen = people || chat.isChatOpen;
   useEffect(() => {
     if (!panelOpen) return;
@@ -178,7 +203,7 @@ function Call({ meeting, initial, prefs, change, user, finish }) {
   }, [panelOpen, people]);
   return (
     <main
-      className="room call"
+      className={"room call" + (compact && !panelOpen && !menu ? " compactRoom" : "")}
       ref={root}
       onKeyDown={(e) => {
         if (e.key === "Escape" && !e.target.closest("dialog") && !menu && !e.defaultPrevented) {
@@ -187,6 +212,9 @@ function Call({ meeting, initial, prefs, change, user, finish }) {
         }
       }}
     >
+      <button className="compactToggle" aria-pressed={compact} onClick={() => setCompact(!compact)}>
+        {compact ? "Show controls" : "Hide controls"}
+      </button>
       <div className="row top">
         <h1 className="sr-only">{meeting.title}</h1>
         <div className="desk">
@@ -214,10 +242,11 @@ function Call({ meeting, initial, prefs, change, user, finish }) {
           </button>
         )}
         <div className="desk row tools">
-          <button onClick={() => copy(link)}>
+          {invite&&<button onClick={() => copy(link)}>
             <Link2 size={17} />
             Copy link
-          </button>
+          </button>}
+ {host&&<button onClick={()=>setMenu("Meeting access")}>Access</button>}
           {layoutSelect}
           {document.fullscreenEnabled && (
             <Icon
@@ -235,7 +264,7 @@ function Call({ meeting, initial, prefs, change, user, finish }) {
         </div>
         <button aria-label="People" className="mob" onClick={togglePeople}>
           <Users size={17} />
-          {1 + r.remoteUsers.length}
+          {1 + r.remoteUsers.length}{gate.requests.length>0&&<span className="entryCount">+{gate.requests.length}</span>}
         </button>
       </div>
       {r.status !== "Connected" && (
@@ -245,14 +274,8 @@ function Call({ meeting, initial, prefs, change, user, finish }) {
       )}
       {r.blocked && <button onClick={r.resume}>Enable audio playback</button>}
       <div className="stage">
-        <div className="floating" aria-live="polite">
-          {r.reactions.slice(-3).map((a) => (
-            <div key={a.id}>
-              {a.emoji} {a.userName}
-            </div>
-          ))}
-        </div>
-        <VideoGrid rtc={r} {...{ user, host, layout, pinned, pin }} mirror={prefs.mirror !== false} />
+        {prefs.reactions!==false&&<ReactionLayer/>}
+ <VideoGrid rtc={r} {...{ user, host, options, pinned, pin, resetId, change }} mirror={prefs.mirror !== false} />
         <ChatPanel
           {...chat}
           isOpen={chat.isChatOpen}
@@ -262,20 +285,26 @@ function Call({ meeting, initial, prefs, change, user, finish }) {
           currentUser={user}
           peers={r.remoteUsers}
         />
-        {people && <ParticipantList rtc={r} user={user} host={host} onClose={togglePeople} />}
+        {people && <ParticipantList gate={gate} access={()=>setMenu("Meeting access")} rtc={r} user={user} host={host} onClose={togglePeople} />}
       </div>
-      <ControlBar
+      {host&&!panelOpen&&!menu&&<RequestAlert gate={gate} review={togglePeople}/>}
+ {host&&menu==="Meeting access"&&<AccessDialog gate={gate} close={()=>setMenu("")} {...{prefs,change}}/>}
+ <ControlBar waiting={gate.requests.length}
         rtc={r}
         chat={{ ...chat, toggleChat }}
         {...{ people, togglePeople, menu, setMenu, prefs, change, leave, layoutSelect }}
       />
+      {menu === "Meeting layout" && (
+        <LayoutMenu options={options} update={update} close={() => setMenu("")}
+          reset={() => { update(defaults); setResetId(i => i + 1); }} />
+      )}
       {menu === "Meeting information" && (
         <Modal title={meeting.title} onClose={() => setMenu("")}>
           <code>{id}</code>
           <span>Host · {meeting.host.name}</span>
           <span>Connection · {quality}</span>
-          <input aria-label="Invitation link" readOnly value={link} />
-          <button onClick={() => copy(link)}>Copy link</button>
+          {invite&&<><input aria-label="Invitation link" readOnly value={link} />
+          <button onClick={() => copy(link)}>Copy link</button></>}
         </Modal>
       )}
     </main>
