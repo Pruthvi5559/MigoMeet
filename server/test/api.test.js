@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 import { io as connect } from "socket.io-client";
 import { api, event, lifecycle, mediaCalls, peer, questionRoom, secondServer, sql, TrackSource, url } from "./harness.js";
 
+test("deployment health check works without sign-in or AI", async () => {
+  const response = await fetch(url + "/healthz");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true });
+});
+
 test("authentication, input, lookup, history and account deletion", async () => {
   assert.equal((await api("meetings/stats")).status, 401);
   assert.equal((await api("meetings", "a", { title: 1 })).status, 400);

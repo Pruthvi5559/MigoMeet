@@ -73,6 +73,12 @@ export function useParticipation(roomId, { host, user, rtc }) {
     [api, roomId],
   );
 
+  // Notify after React commits a live decision, never while replaying state updates.
+  useEffect(() => {
+    const latest = room.decisionNotice;
+    if (latest) toast(`${latest.topic}: ${latest.choice}`, { id: "decision", duration: 5000 });
+  }, [room.decisionNotice]);
+
   // Cards seen while open stay up after a reply, to show what the host sees.
   const merge = useCallback((rows) => {
     const open = rows.filter((r) => r.state === "open" && r.targetId === userId).map((r) => r.id);
@@ -103,7 +109,7 @@ export function useParticipation(roomId, { host, user, rtc }) {
         patch((old) => {
           const latest = decisions.at(-1);
           if (latest && +latest.id > +(old.decisions.at(-1)?.id || 0))
-            toast(`${latest.topic}: ${latest.choice}`, { id: "decision", duration: 5000 });
+            return { decisions, decisionNotice: latest };
           return { decisions };
         }),
       "consent-changed": (consents) => patch({ consents }),

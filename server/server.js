@@ -21,6 +21,9 @@ const allowedOrigins = (process.env.ORIGINS || "")
 app.use(cors({ origin: allowedOrigins, credentials: true }))
 app.use(cookieParser())
 
+// The HTTP listener starts after initDB. Keep probes independent of Clerk and AI.
+app.get("/healthz", (_req, res) => res.json({ ok: true }))
+
 app.post("/api/clerk", express.raw({type: "application/json"}), handledClerkWebhook)
 app.use(express.json())
 app.use(clerkMiddleware())

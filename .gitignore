@@ -1,2 +1,9 @@
 # Ignore project documentation
 /docs/
+
+# Dependencies are managed separately in client/ and server/.
+/package-lock.json
+/tmp2rvyktz9/
+.env.*
+!.env.example
+.vercel/

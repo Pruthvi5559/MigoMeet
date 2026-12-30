@@ -153,12 +153,12 @@ MigoMeet/
 
 ### Prerequisites
 
-- Node.js and npm compatible with the versions required by the packages in `client/package.json`.
+- Node.js 26.x and npm. Both packages declare the same Node major version.
 - A Clerk application configured for sign-in.
 - A Neon PostgreSQL database.
 - A Clerk webhook configured to send user events to the backend.
 
-The repository does not pin a Node.js version.
+Run `npm ci` separately in `client` and `server` for reproducible installs.
 
 ### Clone the repository
 
@@ -189,6 +189,16 @@ For local development, set the client API URL to `http://localhost:3000` and all
 Set `DATABASE_URL` to your Neon PostgreSQL connection string. On startup, the application creates the `users`, `meetings`, `meeting_participants`, `meeting_messages`, `meeting_message_reactions`, `meeting_seats`, `meeting_signals`, `meeting_decisions`, `participation_requests`, `participation_events`, `participation_passkeys`, `participation_opportunities`, `meeting_requests`, `meeting_policies`, `meeting_roles`, `meeting_consents`, `meeting_topics`, `meeting_action_items`, `participation_evidence`, `participation_states`, `participation_interventions`, `verification_attempts`, and `meeting_summaries` tables if they do not already exist.
 
 Deploy the client and API together. All API replicas must share the database and LiveKit project. The API requires network access to the LiveKit RoomService endpoint and permissions to administer participants and delete rooms. Route polling requests for each Socket.IO connection to the same replica or use WebSocket transport. See [deployment checks](docs/KNOWN_LIMITATIONS.md).
+
+### Private deployment without AI
+
+Use the same revision of `development` for both services. Keep AI_SERVICE_URL and AI_SERVICE_TOKEN unset and skip the Python service.
+
+1. Confirm the Neon **development** branch in the console before supplying its connection string. Startup applies schema changes and background jobs expire records.
+2. On Render use one Node web service rooted at `server`. Build with `npm ci`, start with `npm start`, and let Render set PORT. Set the database, Clerk and LiveKit variables listed below. Use `/healthz` for an unauthenticated HTTP probe. It confirms the process is serving after startup, without checking ongoing database or provider connectivity.
+3. On Vercel use the Vite preset rooted at `client`, install with `npm ci`, build with `npm run build` and serve `dist`. Set VITE_BASE_URL to the HTTPS Render origin without a trailing slash or /api. Set VITE_CLERK_PUBLISHABLE_KEY for the same Clerk instance as the server. Rebuild after changing either value.
+4. Set ORIGINS on Render to the exact stable HTTPS frontend origin without a trailing slash. Register the backend's `/api/clerk` webhook for user.created, user.updated and user.deleted. Save that endpoint's signing secret on Render and restart the server.
+5. Verify login, a direct meeting link after refresh, two-device audio and video, screen sharing, reconnection, host controls and saved history before inviting testers.
 
 ### Start the application
 

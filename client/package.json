@@ -1,5 +1,6 @@
 {
   "name": "client",
+  "engines": { "node": "26.x" },
   "private": true,
   "version": "0.0.0",
   "type": "module",
