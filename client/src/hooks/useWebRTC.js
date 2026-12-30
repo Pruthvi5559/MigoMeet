@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { subscribeRoster } from "./roomRoster";
 import { socket } from "../config/socket";
-import { saveResume } from "../lib/meetingResume";
+import { clearResume, saveResume } from "../lib/meetingResume";
 import toast from "react-hot-toast";
 
 function stopRoom(room) {
@@ -94,12 +94,22 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
     let isMounted = true;
     const handlers = {};
     let attempt=initial.attempt;
-    let resumeKey;
-    handlers.key = key => { attempt = resumeKey = key; };
+    let resumeKey, leavingPage = false;
     const rememberForReload = () => {
       if (initial.attempt && resumeKey) saveResume(roomId, user.id, resumeKey);
     };
-    window.addEventListener("pagehide", rememberForReload);
+    handlers.key = key => {
+      attempt = resumeKey = key;
+      rememberForReload();
+    };
+    // Keep the tab's copy current even when the browser skips pagehide.
+    // This never extends the server's 30-second disconnect window.
+    const refreshKey = initial.attempt && setInterval(rememberForReload, 15000);
+    const onPageHide = () => {
+      leavingPage = true;
+      rememberForReload();
+    };
+    window.addEventListener("pagehide", onPageHide);
  socket.on("resume-key",handlers.key);
 
     const release = () => {
@@ -333,7 +343,9 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
 
     return () => {
       isMounted = false;
-      window.removeEventListener("pagehide", rememberForReload);
+      window.removeEventListener("pagehide", onPageHide);
+      clearInterval(refreshKey);
+      if (!leavingPage) clearResume(roomId, user.id);
       socket.off("refresh-session", handlers.refreshSession);
       socket.off("disconnect", release);
       release();

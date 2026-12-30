@@ -1,4 +1,5 @@
-// Only pass the server-issued, single-use key across a reload of this tab.
+// Chrome can report a same-tab return as "navigate". The socket server
+// checks the single-use key against the authenticated account and room.
 const slot = (room, user) => `resume.${room}.${user}`;
 
 export function saveResume(room, user, key) {
@@ -16,7 +17,6 @@ export function readResume(room, user) {
     const name = slot(room, user);
     const saved = sessionStorage.getItem(name);
     if (!saved) return;
-    if (performance.getEntriesByType("navigation")[0]?.type !== "reload") return;
     const { key, until } = JSON.parse(saved);
     if (until > Date.now()) return key;
   } catch { /* Ignore unavailable storage and malformed entries. */ }

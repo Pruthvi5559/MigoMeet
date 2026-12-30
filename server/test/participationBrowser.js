@@ -89,8 +89,14 @@ async function twoPeople(t, { url: apiUrl, code, approval }) {
 
 export async function refreshFlow(t, room) {
   const { host, rahul, button, errors } = await twoPeople(t, room);
-  for (let i = 0; i < 2; i++) {
-    await rahul.reload();
+  for (const mode of ["reload", "no-pagehide", "navigate"]) {
+    if (mode === "no-pagehide") await rahul.evaluate(() => {
+      window.addEventListener("pagehide", event => event.stopImmediatePropagation(), { capture: true });
+    });
+    if (mode === "navigate") await rahul.goto(rahul.url());
+    else await rahul.reload();
+    await rahul.waitForSelector(".dock, .entry");
+    assert.equal(await rahul.locator(".entry").count(), 0, mode + " returned to the lobby");
     await rahul.waitForFunction(() => !!window.currentRoom && !document.querySelector(".banner"));
     assert.equal(await rahul.evaluate(() => {
       const local = window.currentRoom.localParticipant;
