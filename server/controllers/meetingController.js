@@ -1,6 +1,7 @@
 import { cursor, messagePage } from "../services/history.js";
 import { durationSeconds, limits, meetingIdPattern, monthlyFreeLimit } from "../services/meetingPolicy.js";
 import { sql } from "../config/db.js";
+import { policy } from "../services/privacy/policy.js";
 
 const generateMeetingId = () => {
   const chars = "abcdefghijklmnopqrstuvwxyz";
@@ -77,6 +78,7 @@ export const getMeeting = async (req, res) => {
     return res.status(400).json({ error: "This meeting has ended" });
   }
 
+  const settings = await policy(meeting.id);
   res.json({
     meeting: {
       id: meeting.id,
@@ -86,7 +88,8 @@ export const getMeeting = async (req, res) => {
         ? "The host removed you from this meeting."
         : meeting.seats>=limits(meeting.plan).maxParticipants?"Meeting capacity reached.":null,
  full:!meeting.removed&&meeting.seats>=limits(meeting.plan).maxParticipants,
-      access: meeting.access_policy,
+      access: { ...meeting.access_policy, retentionDays: settings.retentionDays,
+        features: ["speech", "camera", "ai"].filter((name) => settings[name]) },
       status: meeting.status,
       createdAt: meeting.created_at,
       host: {

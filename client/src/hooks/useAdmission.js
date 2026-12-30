@@ -1,6 +1,6 @@
 import {useState,useEffect,useRef} from "react";import toast from "react-hot-toast";import {socket} from "../config/socket";
 const request=(roomId,event,data)=>socket.connected?socket.timeout(8000).emitWithAck(event,{roomId,...data}).catch(()=>false):Promise.resolve(false);
-function chime(){
+export function chime(){
  try{const ctx=new AudioContext(),osc=ctx.createOscillator(),gain=ctx.createGain();
  gain.gain.value=.035;gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.26);osc.frequency.value=720;
  osc.connect(gain).connect(ctx.destination);osc.onended=()=>ctx.close();osc.start();osc.stop(ctx.currentTime+.28)}catch{/* optional */}

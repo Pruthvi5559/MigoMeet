@@ -1,0 +1,203 @@
+/* Colour follows delivery, never the person: green arrived, amber uncertain. */
+.entryRecord, .requestCard, .questions, .decisions { --amber: #8a5300; --card: var(--bg); }
+.room .entryRecord, .room .requestCard, .room .questions, :root[data-theme="dark"] .entryRecord { --amber: #ffcf7a; }
+.room .entryRecord, .room .questions, .room .decisions { --card: var(--raised); }
+
+.askLayer {
+  position: absolute;
+  z-index: 6;
+  inset: auto 0 12px;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.stage:has(> .chat) .askLayer { right: 372px; }
+/* Clear of the bar that slides over the bottom edge. */
+.overlayBar .askLayer { bottom: 80px; }
+@keyframes askIn { from { opacity: 0; transform: translateY(24px) scale(.97); } }
+.requestCard {
+  pointer-events: auto;
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 190px);
+  overflow: auto;
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px 20px;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--strong);
+  border-radius: 18px;
+  box-shadow: 0 18px 48px #000b;
+  animation: askIn .42s var(--spring);
+}
+.requestCard h2 { font-size: 23px; letter-spacing: -.02em; line-height: 1.25; text-wrap: pretty; }
+.requestCard p { margin: 0; font-size: 15px; }
+.requestCard .spread > span, .requestCard > span[role="status"] { color: var(--blue); font-weight: 600; }
+.requestCard small { color: var(--muted); font-size: 13px; }
+.requestCard .icon { width: 40px; height: 40px; margin: -6px -8px -6px 0; }
+.requestCard form { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.requestCard textarea { resize: none; background: var(--panel); border-color: var(--strong); font-size: 16px; }
+.requestCard form button { height: auto; }
+.call .requestCard button:not(.blue, .plain) { background: var(--key); }
+.requestCard .ways { display: flex; flex-wrap: wrap; gap: 8px; }
+.requestCard .ways button { height: 42px; padding: 0 12px; gap: 7px; font-size: 14px; flex: 1 1 auto; }
+.call .requestCard .ways button[aria-pressed="true"] { background: var(--primary); }
+.recap { display: grid; gap: 4px; padding: 10px 14px; margin: 0; list-style: none; background: var(--panel); border-radius: 10px; }
+.recap time, .decision time { color: var(--muted); font-size: 13px; }
+
+.questions .msgs { position: relative; display: grid; align-content: start; gap: 14px; }
+.questions .msgs > p, .questions .decisions > p { margin: 0; font-size: 15px; }
+.segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--room); }
+.call .segments button { height: 38px; padding: 0 8px; font-size: 14px; background: transparent; box-shadow: none; }
+.call .segments button[aria-pressed="true"] { background: var(--key-hover); }
+.wideAction { width: 100%; }
+
+.askForm { display: grid; gap: 12px; padding: 14px; border-radius: 14px; background: var(--card); }
+.askForm label, .correct label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
+.askForm :is(input:not([type]), textarea, select), .correct textarea { font-weight: 500; font-size: 15px; }
+.askForm small { color: var(--muted); }
+.askForm > .row > button { flex: 1; }
+.check, .askForm .check { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; font-weight: 600; }
+.check input[type="checkbox"] { flex: none; width: 22px; min-height: 22px; height: 22px; margin: 0; accent-color: #215ce4; }
+.check small { display: block; margin-top: 3px; font-weight: 500; font-size: 13px; color: var(--muted); }
+
+.tally { display: grid; gap: 8px; color: var(--muted); font-size: 14px; }
+.entryRecord { display: grid; gap: 10px; padding: 14px; border-radius: 14px; background: var(--card); min-width: 0; }
+.entryRecord header { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; background: none; border: 0; }
+.entryRecord header span { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.entryRecord .asked { margin: 0; color: var(--ink); font-size: 16px; line-height: 1.35; }
+.outcome { display: grid; gap: 2px; font-size: 14px; }
+.outcome strong { font-size: 16px; }
+.outcome q { margin-top: 4px; quotes: "“" "”"; }
+.outcome small { color: var(--muted); }
+[data-tone="good"] .outcome strong { color: var(--success); }
+[data-tone="waiting"] .outcome strong { color: var(--blue); }
+[data-tone="doubt"] .outcome strong { color: var(--amber); }
+.correction { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--strong); border-radius: 10px; font-size: 14px; }
+.correct { display: grid; gap: 8px; }
+.correct .row > button { flex: 1; }
+.quietAction, .call .quietAction, .call .entryActions select {
+  height: 36px; min-height: 36px; padding: 0 12px; font-size: 14px; justify-self: start; box-shadow: none;
+}
+.call .quietAction { background: var(--key); }
+.entryActions select { width: auto; }
+.entryActions { gap: 8px; }
+.entryRecord details, .limits { font-size: 14px; color: var(--muted); }
+.entryRecord summary, .limits summary, .recordNotice summary { cursor: pointer; padding: 4px 0; font-weight: 600; }
+.entryRecord details ul { display: grid; gap: 3px; margin: 4px 0 0; padding: 0; list-style: none; }
+.limits p { margin: 4px 0 0; font-size: 14px; }
+
+/* The delivery trail: a line that stops where the evidence stops. */
+.trail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 2px 0; padding: 0; list-style: none; }
+.trail li { position: relative; display: grid; align-content: start; gap: 1px; padding: 20px 4px 0 0; font-size: 12.5px; line-height: 1.25; }
+.trail li::before { content: ""; position: absolute; top: 3px; left: 0; width: 11px; height: 11px; border: 2px solid var(--strong); border-radius: 50%; z-index: 1; background: var(--card); }
+.trail li + li::after { content: ""; position: absolute; top: 8px; right: 100%; width: calc(100% - 13px); margin-right: 0; border-top: 2px dashed var(--strong); }
+.trail li[data-state="done"]::before { background: var(--success); border-color: var(--success); }
+.trail li[data-state="done"] + li[data-state="done"]::after { border-top-style: solid; border-color: var(--success); }
+.trail small { color: var(--muted); font-size: 12px; }
+[data-tone="doubt"] .trail li[data-state="missing"]:not(:last-child)::before { border-color: var(--amber); }
+[data-tone="doubt"] .trail li[data-state="missing"]:not(:last-child) small { color: var(--amber); }
+
+.concern { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--strong); border-radius: 14px; font-size: 14px; }
+.concern strong { font-size: 15px; }
+.concern button { height: 40px; padding: 0 12px; font-size: 14px; }
+
+.decisions { display: grid; gap: 14px; }
+.decision { padding: 14px; border-radius: 14px; background: var(--card); }
+.decision strong { font-size: 19px; }
+.decision ul { display: grid; gap: 4px; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line); list-style: none; color: var(--muted); font-size: 14px; }
+.decision .icon { width: 36px; height: 36px; }
+.assistantTag { display: block; color: #ffcf7a; font-size: 13px; }
+.recordNotice { font-size: 14px; text-align: left; }
+.recordNotice summary { text-align: center; }
+.recordNotice p { font-size: 14px; margin: 4px 0 0; }
+
+@media (max-width: 900px) {
+  .askLayer, .stage:has(> .chat) .askLayer { right: 0; bottom: 4px; }
+  /* Keep the chat composer and panel header reachable under a card. */
+  .stage:has(> .chat) .askLayer { inset: 60px 8px auto; }
+  .requestCard { padding: 12px 14px 14px; gap: 10px; }
+  .requestCard h2 { font-size: 20px; }
+}
+@media (max-width: 600px) {
+  .requestCard .ways { display: grid; grid-template-columns: 1fr 1fr; }
+  .requestCard .ways button { justify-content: flex-start; min-height: 44px; }
+  .requestCard .ways button:first-child { grid-column: 1 / -1; justify-content: center; }
+}
+@media (max-height: 510px) {
+  .requestCard { max-height: calc(100dvh - 16px); }
+  .askLayer { position: fixed; inset: auto 8px 8px; }
+}
+
+/* Reply time: a line that shortens with the same clock on both screens. */
+.countdown { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: baseline; font-size: 14px; color: var(--muted); }
+.countdown b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.countdown i { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--strong); overflow: hidden; }
+.countdown i::after { content: ""; display: block; height: 100%; background: var(--blue); transform-origin: left; transform: scaleX(var(--left)); transition: transform 1s linear; }
+.guess { display: grid; gap: 10px; padding: 14px; border-radius: 12px; background: var(--panel); animation: askIn .3s var(--spring); }
+.guess q { quotes: "“" "”"; font-size: 16px; }
+.guess span { color: var(--muted); }
+.cardField { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+.cardField input { background: var(--panel); border-color: var(--strong); font-size: 16px; }
+.catchupText { white-space: pre-line; font-size: 16px; color: var(--ink); }
+
+.group { display: grid; gap: 12px; padding: 14px; border-radius: 14px; background: var(--card); min-width: 0; }
+.group h4, .meetingSettings .field > span { margin: 0; font-size: 15px; font-weight: 700; }
+.group p, .group small { margin: 0; color: var(--muted); font-size: 14px; font-weight: 500; }
+.group small { font-size: 13px; }
+.group.field { font-size: 15px; font-weight: 700; gap: 8px; }
+.group :is(input:not([type]), select, textarea) { font-weight: 500; font-size: 15px; }
+.meetingSettings { display: grid; gap: 14px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.meetingSettings:disabled { opacity: .7; }
+.choices { display: grid; gap: 2px; }
+.choices label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.choices input { flex: none; width: 20px; min-height: 20px; height: 20px; margin: 0; accent-color: #215ce4; }
+.inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
+.inline select { width: auto; min-height: 38px; height: 38px; padding-block: 0; }
+.inlineForm { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.call .inlineForm button { background: var(--key-hover); }
+.topicName { font-size: 19px; }
+.nowTopic { color: var(--muted); }
+.nowTopic strong { color: var(--ink); }
+.askForm.bare { padding: 0; background: none; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pair > *, .assign > * { min-width: 0; }
+
+.tasks { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.tasks:empty { display: none; }
+.tasks li { display: flex; align-items: center; gap: 8px; }
+.tasks li > div { flex: 1; min-width: 0; display: grid; font-size: 15px; }
+.tasks select { width: auto; min-height: 36px; height: 36px; padding-block: 0; font-size: 14px; }
+.tasks .icon { width: 36px; height: 36px; flex: none; }
+.tasks li[data-state="done"] span { color: var(--muted); text-decoration: line-through; }
+.tasks li[data-state="blocked"] span { color: var(--amber); }
+.catchup { display: grid; gap: 4px; }
+.group .catchup p { white-space: pre-line; color: var(--ink); font-size: 15px; }
+
+.person { display: grid; gap: 12px; padding: 14px; border-radius: 14px; background: var(--card); min-width: 0; }
+.person header { display: flex; align-items: center; gap: 12px; padding: 0; background: none; border: 0; }
+.person header > div { display: grid; min-width: 0; }
+.person .status { font-size: 14px; font-weight: 600; color: var(--muted); }
+.person[data-tone="good"] .status { color: var(--success); }
+.person[data-tone="waiting"] .status { color: var(--blue); }
+.person[data-tone="doubt"] .status { color: var(--amber); }
+.person p { margin: 0; font-size: 14px; color: var(--muted); }
+.person p:empty { display: none; }
+.assign { display: grid; grid-template-columns: 2fr 3fr; gap: 10px; }
+.assign label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.assign :is(input, select) { min-height: 40px; height: 40px; padding-block: 0; font-size: 14px; }
+.breakTag { display: block; color: var(--muted); font-size: 13px; }
+
+.review { display: grid; gap: 16px; --amber: #ffcf7a; }
+.review > p { margin: 0; }
+.timeline { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; max-height: 40dvh; overflow: auto; }
+.timeline li { position: relative; display: grid; grid-template-columns: 62px 1fr; gap: 14px; padding: 0 0 16px; }
+.timeline time { color: var(--muted); font-size: 13px; padding-top: 2px; }
+.timeline li > div { position: relative; display: grid; gap: 2px; padding-left: 18px; font-size: 15px; }
+.timeline li > div::before { content: ""; position: absolute; left: 0; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--strong); }
+.timeline li:not(:last-child) > div::after { content: ""; position: absolute; left: 3px; top: 18px; bottom: -20px; width: 1px; background: var(--line); }
+.timeline small { color: var(--muted); font-size: 13.5px; }
+.reviewWays { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.reviewWays > :is(.blue, .danger) { grid-column: 1 / -1; }
+.reviewWays .danger { color: var(--red); }
+@media (prefers-reduced-motion: reduce) { .countdown i::after { transition: none; } }

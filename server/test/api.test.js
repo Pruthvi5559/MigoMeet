@@ -1,82 +1,8 @@
-import { test, before, after, mock } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PGlite } from "@electric-sql/pglite";
 import { io as connect } from "socket.io-client";
+import { api, event, lifecycle, mediaCalls, peer, questionRoom, secondServer, sql, TrackSource, url } from "./harness.js";
 
-// Replace configuration before any application module loads.
-Object.assign(process.env, {
-  DATABASE_URL: "postgres://test:test@localhost/isolated",
-  CLERK_SECRET_KEY: "fixture",
-  LIVEKIT_API_KEY: "fixture",
-  LIVEKIT_API_SECRET: "x".repeat(40),
-  LIVEKIT_URL: "ws://localhost",
-  DOTENV_CONFIG_PATH: "test/no-env-file",
-  ORIGINS: "",
-});
-const { RoomServiceClient, TrackSource } = await import("livekit-server-sdk");
-const mediaCalls = [];
-for (const name of ["updateParticipant", "removeParticipant", "deleteRoom", "mutePublishedTrack"]) {
-  mock.method(RoomServiceClient.prototype, name, async (...args) => {
-    mediaCalls.push([name, ...args]);
-    if (name === "updateParticipant")
-      return {
-        tracks: [
-          { source: TrackSource.MICROPHONE, sid: "mic" },
-          { source: TrackSource.CAMERA, sid: "cam" },
-        ],
-      };
-  });
-}
-const db = new PGlite();
-function sql(parts, ...values) {
-  const query = parts.reduce((s, p, i) => s + (i ? "$" + i : "") + p, "");
-  const run = async (tx) => (await tx.query(query, values)).rows;
-  // Match Neon's lazy tagged query interface for transactions.
-  // oxlint-disable-next-line unicorn/no-thenable
-  return { run, then: (resolve, reject) => run(db).then(resolve, reject) };
-}
-sql.transaction = (queries) =>
-  db.transaction(async (tx) => {
-    const results = [];
-    for (const query of queries) results.push(await query.run(tx));
-    return results;
-  });
-mock.module("@neondatabase/serverless", { exports: { neon: () => sql } });
-mock.module("@clerk/express", {
-  exports: {
-    clerkMiddleware: () => (_req, _res, next) => next(),
-    getAuth: (req) => ({ userId: req.headers.authorization?.replace(/^Bearer /, ""), has: () => false }),
-    clerkClient: { users: { getUser: async (id) => ({ id, firstName: id }) } },
-    verifyToken: async (sub) => ({ sub, exp: Date.now() / 1000 + (sub === "expires" ? 0.5 : 300) }),
-  },
-});
-mock.module("@clerk/express/webhooks", {
-  exports: {
-    verifyWebhook: async (req) => JSON.parse(req.body.toString()),
-  },
-});
-const { initDB } = await import("../config/db.js");
-const { server, io, lifecycle } = await import("../server.js");
-let url;
-before(async () => {
-  await initDB();
-  await initDB();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  url = "http://127.0.0.1:" + server.address().port;
-});
-after(async () => {
-  await new Promise((resolve) => io.close(resolve));
-  await lifecycle.drain();
-  await db.close();
-});
-async function api(path, user, body) {
-  const response = await fetch(url + "/api/" + path, {
-    method: body ? "POST" : "GET",
-    headers: { "Content-Type": "application/json", authorization: user || "" },
-    body: JSON.stringify(body),
-  });
-  return { status: response.status, ...(await response.json()) };
-}
 test("authentication, input, lookup, history and account deletion", async () => {
   assert.equal((await api("meetings/stats")).status, 401);
   assert.equal((await api("meetings", "a", { title: 1 })).status, 400);
@@ -100,24 +26,6 @@ test("only one free slot remains at 29 creations", async () => {
   assert.equal((await api("meetings/stats", "quota")).monthlyCount, 30);
 });
 
-function event(client, name) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Missing " + name)), 5000);
-    client.once(name, (data) => {
-      clearTimeout(timer);
-      resolve(data);
-    });
-  });
-}
-function peer(t, token, roomId, endpoint = url,attempt) {
-  const client = connect(endpoint, { auth: { token }, transports: ["websocket"], forceNew: true });
-  t.after(() => client.disconnect());
-  client.on("connect", () => {
-    client.emit("join-room", { roomId,attempt });
-    client.emit("join-room", { roomId,attempt });
-  });
-  return client;
-}
 test("simultaneous joins, same account tabs, messages, reactions, moderation and end", async (t) => {
   const {
     meeting: { meetingId: roomId },
@@ -493,4 +401,234 @@ test("batch approval reserves capacity, expires and closes with the room",async 
  assert.equal((await rpc("admission-update",{action:"admit",ids})).changed,1);
  const end=event(host,"meeting-ended");host.emit("end-meeting",{roomId});await end;
  assert.equal((await status(10)).state,"ended");
+});
+
+test("approved guest can recover from transport loss only once", async t => {
+  const {meeting:{meetingId:roomId}} = await api("meetings","recoveryOwner",{});
+  const host = peer(t,"recoveryOwner",roomId);
+  await event(host,"livekit-token");
+  const attempt = crypto.randomUUID();
+  const path = "meetings/"+roomId+"/waiting";
+  const guestName = "recoveryGuest";
+  assert.equal((await api(path,guestName,{action:"request",attempt})).state,"waiting");
+  const {requests} = await host.timeout(3000).emitWithAck("admission-list",{roomId});
+  const result = await host.timeout(3000).emitWithAck("admission-update",{
+    roomId, action:"admit", ids:requests.map(r=>r.id)
+  });
+  assert.equal(result.changed,1);
+  const guest = peer(t,guestName,roomId,url,attempt);
+  guest.io.reconnection(false);
+  const [key] = await Promise.all([event(guest,"resume-key"),event(guest,"livekit-token")]);
+  const left = event(host,"user-left");
+  guest.io.engine.close();
+  await left;
+  const recovered = peer(t,guestName,roomId,url,key);
+  const [next] = await Promise.all([event(recovered,"resume-key"),event(recovered,"livekit-token")]);
+  assert.notEqual(key,next);
+  await event(peer(t,guestName,roomId,url,key),"meeting-ended");
+  const done = event(host,"user-left");
+  recovered.disconnect();
+  await done;
+  await event(peer(t,guestName,roomId,url,next),"meeting-ended");
+});
+
+test("a question is delivered, answered and visible only to the host and that person", async (t) => {
+  const room = await questionRoom(t, "asker", ["rahul", "bystander"]);
+  const { host, rpc, mine, deliver, say } = room;
+  const [rahul, bystander] = room.people;
+  const question = { targetId: "rahul", kind: "answer", question: "which database should we use and why?" };
+  const leaked = [];
+  bystander.on("participation-update", (request) => leaked.push(request));
+
+  assert.equal(await rpc(rahul, "ask", { ...question, targetId: "bystander" }), false);
+  assert.equal(await rpc(host, "ask", { ...question, targetId: "asker" }), false);
+  assert.equal(await rpc(host, "ask", { ...question, targetId: "nobody" }), false);
+  assert.equal(await rpc(host, "ask", { ...question, question: " " }), false);
+  const invite = event(rahul, "participation-update");
+  assert.equal(await rpc(host, "ask", question), true);
+  const { id, state } = await invite;
+  assert.equal(state, "open");
+  assert.equal(await rpc(host, "ask", question), false, "one open question per person");
+  assert.equal(await rpc(bystander, "receipt", { id, type: "ack" }), false);
+  assert.equal(await rpc(bystander, "respond", { id, type: "text", text: "me" }), false);
+
+  assert.equal(await deliver(rahul), id);
+  assert.equal(await rpc(rahul, "respond", { id, type: "text", text: "Yes, sure." }), true);
+  assert.equal((await mine(host))[0].response.label, "acknowledged");
+  assert.equal(await rpc(rahul, "respond", { id, type: "text", text: "PostgreSQL, because our tables are linked." }), true);
+  const [record] = await mine(host);
+  assert.equal(record.response.label, "reasoned");
+  assert.ok(record.evidence.ack && record.evidence.shown);
+  assert.deepEqual(record.events.map((e) => e.type), ["asked", "ack", "shown", "replied", "replied"]);
+  assert.deepEqual(await mine(rahul), [record], "both people read the same record");
+  assert.deepEqual(await mine(bystander), []);
+  assert.deepEqual(leaked, []);
+
+  await rpc(host, "ask", { ...question, question: "Any blockers?" });
+  // Chat is only offered to its sender as a possible answer. Nobody else is told.
+  const offered = event(rahul, "participation-match");
+  bystander.on("participation-match", (match) => leaked.push(match));
+  await say(rahul, "None today");
+  const match = await offered;
+  assert.equal((await mine(host)).at(-1).state, "open", "a chat message never closes a question");
+  assert.equal(await rpc(bystander, "link", match), false);
+  assert.equal(await rpc(rahul, "link", { ...match, messageId: "999999" }), false);
+  assert.equal(await rpc(rahul, "link", match), true);
+  const linked = (await mine(host)).at(-1);
+  assert.deepEqual([linked.state, linked.response.type, linked.response.text], ["responded", "chat", "None today"]);
+  assert.deepEqual(leaked, []);
+});
+
+test("missed replies need delivery evidence and escalate gently", async (t) => {
+  const { host, people, rpc, mine, expire, deliver, meeting, roomId } = await questionRoom(t, "ladder", ["quiet"]);
+  const [quiet] = people;
+  const ask = (extra) =>
+    rpc(host, "ask", { targetId: "quiet", kind: "answer", question: "Any update?", ...extra });
+  const last = async () => (await mine(host)).at(-1);
+
+  await ask();
+  await expire();
+  assert.deepEqual([(await last()).state, (await last()).evidence.reason], ["unreachable", "not_received"]);
+  await ask();
+  await rpc(quiet, "receipt", { id: (await last()).id, type: "ack" });
+  await expire();
+  assert.deepEqual([(await last()).state, (await last()).evidence.reason], ["uncertain", "not_shown"]);
+  await ask({ question: "", spoken: true });
+  const spoken = await deliver(quiet);
+  assert.equal(await rpc(quiet, "receipt", { id: spoken, type: "audio", quality: 7 }), false);
+  await rpc(quiet, "receipt", { id: spoken, type: "audio", quality: 0.6 });
+  await expire();
+  assert.equal((await last()).evidence.reason, "audio");
+  await ask();
+  await rpc(quiet, "respond", { id: await deliver(quiet), type: "technical" });
+  await expire();
+  assert.equal((await last()).state, "declared", "a technical problem is never a missed reply");
+
+  assert.equal(await ask({ kind: "device" }), false, "no device check before three missed replies");
+  for (const step of [1, 2, 3]) {
+    await ask();
+    await deliver(quiet);
+    await expire();
+    assert.deepEqual([(await last()).state, (await last()).step], ["no_response", step]);
+  }
+  assert.equal(await ask({ kind: "device" }), true);
+  assert.equal(await rpc(quiet, "device", { id: (await last()).id, action: "decline" }), true);
+  assert.equal((await last()).state, "declared");
+  assert.equal(await rpc(host, "device", { id: (await last()).id, action: "begin" }), false);
+
+  // A correction is visible to the host and pauses escalation. A late reply replaces the outcome.
+  const missedOnes = (await mine(quiet)).filter((r) => r.state === "no_response");
+  assert.equal(await rpc(host, "note", { id: missedOnes[0].id, text: "x" }), false);
+  assert.equal(await rpc(quiet, "note", { id: missedOnes[0].id, text: "I answered out loud" }), true);
+  assert.equal((await mine(host)).find((r) => r.id === missedOnes[0].id).note, "I answered out loud");
+  assert.equal(await ask({ kind: "device" }), false);
+  assert.equal(await rpc(quiet, "respond", { id: missedOnes[1].id, type: "voice" }), true);
+  assert.equal(await rpc(quiet, "review", { id: missedOnes[1].id, action: "label", label: "answered" }), false);
+  assert.equal(await rpc(host, "review", { id: missedOnes[1].id, action: "label", label: "answered" }), true);
+  assert.equal((await mine(quiet)).find((r) => r.id === missedOnes[1].id).response.label, "answered");
+
+  // Leaving with a question open can never become a missed reply.
+  await ask();
+  const open = await deliver(quiet);
+  const left = event(host, "user-left");
+  quiet.disconnect();
+  await left;
+  await expire();
+  assert.deepEqual([(await last()).id, (await last()).state, (await last()).evidence.reason], [open, "uncertain", "dropped"]);
+
+  const path = "meetings/sessions/" + roomId + "/participation";
+  assert.equal((await api(path, "outsider")).status, 404);
+  const [full, own] = [await api(path, "ladder"), await api(path, "quiet")];
+  assert.equal(full.host, true);
+  assert.equal(own.host, false);
+  assert.equal(own.requests.length, full.requests.length);
+  assert.equal((await api(path, "ladder", { id: open, text: "host edit" })).status, 400);
+  assert.equal((await api(path, "quiet", { id: open, text: "My Wi-Fi dropped" })).saved, true);
+  assert.equal((await api(path, "ladder")).requests.at(-1).note, "My Wi-Fi dropped");
+
+  await sql`UPDATE participation_requests SET created_at=now()-interval '31 days' WHERE meeting_id=${meeting.id}`;
+  await lifecycle.recover();
+  assert.equal((await api(path, "ladder")).requests.length, 0);
+});
+
+test("decisions, assistants and listening consent reach everyone, across servers", async (t) => {
+  const room = await questionRoom(t, "lead", []);
+  const { host, rpc, mine } = room;
+  const guest = await room.join("remote", (await secondServer(t)).url);
+
+  const decided = event(guest, "participation-decisions");
+  assert.equal(await rpc(guest, "decision", { topic: "Database", choice: "MySQL" }), false);
+  assert.equal(await rpc(host, "decision", { topic: "Database", choice: "MongoDB" }), true);
+  assert.equal((await decided)[0].choice, "MongoDB");
+  await rpc(host, "decision", { topic: "database ", choice: "PostgreSQL" });
+  const { decisions } = await rpc(guest, "state");
+  assert.deepEqual(decisions.map((d) => [d.topic, d.choice, d.version]), [["Database", "MongoDB", 1], ["Database", "PostgreSQL", 2]]);
+  assert.equal(decisions[1].previousId, decisions[0].id);
+  assert.equal(decisions[1].author, "lead");
+  assert.equal(await rpc(host, "decision", { remove: decisions[0].id }), true);
+
+  // Speech is off until the host allows it, and then until everyone agrees.
+  const consent = (client, feature, granted) => client.timeout(5000).emitWithAck("consent-update", { roomId: room.roomId, feature, granted });
+  const heard = (client, text, segmentId = crypto.randomUUID()) => rpc(client, "segment", { segmentId, text, from: 2000, to: 500 });
+  assert.equal(await consent(guest, "listening", true), false);
+  assert.equal((await room.rest("policy", "remote", { speech: true }, "PATCH")).status, 403);
+  const changed = event(guest, "meeting-policy-update");
+  assert.equal((await room.rest("policy", "lead", { speech: true }, "PATCH")).policy.speech, true);
+  assert.equal((await changed).policy.speech, true);
+  assert.equal(await heard(host, "remote, is the login page ready"), false, "nobody has agreed yet");
+  const flags = event(host, "participation-flags");
+  assert.equal(await consent(guest, "listening", true), true);
+  assert.equal((await flags).listen, true);
+  const suggestion = event(host, "participation-suggestion");
+  assert.equal(await heard(host, "remote, is the login page ready"), true);
+  assert.deepEqual((await suggestion).detail.targets, ["remote"]);
+  assert.equal(await heard(guest, "we decided on MySQL"), false, "their own microphone needs its own yes");
+  await consent(guest, "microphone", true);
+  const proposal = event(host, "participation-suggestion");
+  assert.equal(await heard(guest, "Let's go with Redis for the cache"), true);
+  const idea = await proposal;
+  assert.deepEqual([idea.type, idea.detail.choice, idea.detail.topic], ["decision", "Redis", "cache"]);
+  assert.equal((await rpc(guest, "state")).decisions.length, 1, "a proposal is not a decision");
+  assert.equal(await rpc(guest, "suggestion", { id: idea.id, action: "use" }), false);
+  assert.equal(await rpc(host, "suggestion", { id: idea.id, action: "use" }), true);
+  assert.equal(await rpc(host, "suggestion", { id: idea.id, action: "use" }), false, "a draft works once");
+  assert.equal((await rpc(guest, "state")).decisions.at(-1).choice, "Redis");
+  // A newcomer has not agreed yet, so listening pauses. Withdrawing stops it for good.
+  const late = await room.join("newcomer");
+  assert.equal(await heard(host, "remote, can you hear me"), false);
+  assert.equal(await consent(late, "listening", true), true);
+  assert.equal(await heard(host, "remote, can you hear me"), true);
+  await consent(guest, "microphone", false);
+  assert.equal(await heard(guest, "I'll fix the login page by Friday"), false);
+
+  assert.equal(await rpc(guest, "flags", { delegate: "representative" }), true);
+  const invite = event(guest, "participation-update");
+  await rpc(host, "ask", { targetId: "remote", kind: "update", question: "How is the login page?" });
+  const { id } = await invite;
+  await rpc(guest, "respond", { id, type: "text", text: "It is finished" });
+  assert.equal((await mine(host))[0].state, "assistant", "a declared assistant never counts as the person");
+});
+
+async function fourPeople(t) {
+  const { meeting } = await api("meetings", "browser", { title: "Q3 platform review", access: { mode: "open", before: true } });
+  const code = meeting.meetingId;
+  const join = async () => {
+    const list = ["Marcus", "Hana", "Oliver"].map((name) => peer(t, name, code));
+    await Promise.all(list.map((client) => event(client, "livekit-token")));
+    return list;
+  };
+  return { code, join };
+}
+
+test("room controls hide while a screen is shared", async (t) => {
+  const { roomControls } = await import("./roomPreview.js");
+  const { code, join } = await fourPeople(t);
+  await roomControls(t, url, code, join);
+});
+
+test("room preview", { skip: !process.env.MIGO_PREVIEW && "Set MIGO_PREVIEW to a script to photograph the room." }, async (t) => {
+  const { roomPreview } = await import("./roomPreview.js");
+  const { code, join } = await fourPeople(t);
+  const { default: script } = await import(process.env.MIGO_PREVIEW);
+  await script({ ...(await roomPreview(t, url, code, join)), code });
 });

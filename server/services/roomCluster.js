@@ -2,6 +2,7 @@ import {randomUUID} from "node:crypto";
 import {sql} from "../config/db.js";
 import {releaseSeat} from "./roomPresence.js";
 import {evict} from "./mediaAdmin.js";
+import {forgetOld} from "./privacy/retention.js";
 
 // A short-lived inbox per server keeps Socket.IO fan-out independent of
 // sticky sessions. One copy per remote owner, never one copy per recipient.
@@ -18,6 +19,13 @@ export function roomCluster(io, rooms) {
                 target?.disconnect(true);
             } else {
                 target?.emit("moderation-applied",{action:data.action});
+            }
+            return;
+        }
+        if (event === "private") {
+            // Requests, corrections and reminders reach only the people named here.
+            for (const peer of rooms.get(room)?.values() || []) {
+                if (data.to.includes(peer.userId)) io.to(peer.socketId).emit(data.event,data.data);
             }
             return;
         }
@@ -77,6 +85,7 @@ export function roomCluster(io, rooms) {
         }
         await sql`DELETE FROM meeting_requests WHERE expires_at<now()-interval '1 minute' OR EXISTS(SELECT 1 FROM meetings WHERE meeting_id=room AND status<>'active')`;
         await sql`DELETE FROM meeting_signals WHERE created_at < NOW()-interval '2 minutes'`;
+        await forgetOld();
     }
 
     function report(error) {
@@ -90,7 +99,8 @@ export function roomCluster(io, rooms) {
         timer.unref();
         return () => {clearInterval(timer); return running};
     }
-    const stopPolling = repeat(poll,300);
-    const stopRecovery = repeat(recover,15000);
-    return {owner,broadcast,recover,stop:()=>Promise.all([stopPolling(),stopRecovery()])};
+    const stops = [repeat(poll,300),repeat(recover,15000)];
+    return {owner,broadcast,recover,
+        every:(interval,task)=>{stops.push(repeat(task,interval))},
+        stop:()=>Promise.all(stops.map(stop=>stop()))};
 }

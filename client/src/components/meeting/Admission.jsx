@@ -63,7 +63,10 @@ export function Entry({setHeading,code,person,access,ready,join}){
  return <div className="entry">
  <p role="status">{states[state]|| (access.mode==="open"?"Only signed-in people can join.":"The host will review your request.")}</p>
  {attempt?<button className="join" onClick={cancel}>Cancel request</button>:!["ended","removed","auth"].includes(state)&&<button className="join blue" onClick={()=>{const id=crypto.randomUUID();remember(key,id);set(id);show("sending")}}>{state?"Try again":access.mode==="open"?"Join meeting":"Ask to join"}</button>}
- <small>No one can see or hear you until you join.</small></div>
+ <small>No one can see or hear you until you join.</small>
+ <details className="recordNotice"><summary>What’s recorded about questions</summary>
+ <p>If the host asks you something, MigoMeet records whether it reached you and how you replied. This is deleted after {access.retentionDays} days. You see the same record and can correct it. Staying quiet is never recorded.</p>
+ {access.features?.some(name=>name!=="ai")&&<p>The host has allowed {[access.features.includes("speech")&&"speech pick-up",access.features.includes("camera")&&"camera check-ins"].filter(Boolean).join(" and ")}. Each one stays off for you unless you agree inside the meeting.</p>}</details></div>
 }
 export function AccessDialog({gate:g,close,prefs,change}){
  const [pending,ask]=useState(null);

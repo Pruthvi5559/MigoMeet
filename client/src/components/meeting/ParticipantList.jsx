@@ -1,9 +1,10 @@
 import {Queue} from "./Admission";
+import { delegateLabel } from "../../lib/participation";
 import { useState } from "react";
 import { X, Hand, MicOff, VideoOff, Ellipsis, Crown } from "lucide-react";
 import { Avatar, Modal, Icon } from "../UI";
 import toast from "react-hot-toast";
-export default function ParticipantList({ gate,access,rtc: r, user, host, onClose }) {
+export default function ParticipantList({ gate,access,rtc: r, user, flags = {}, host, onClose, ask: askPerson }) {
   const [query, search] = useState(""),
     [target, set] = useState(null),
     [busy, wait] = useState(false),
@@ -17,6 +18,7 @@ export default function ParticipantList({ gate,access,rtc: r, user, host, onClos
       audioEnabled: r.audioEnabled,
       videoEnabled: r.videoEnabled,
       local: true,
+      ...flags,
     },
     ...r.remoteUsers,
   ];
@@ -53,6 +55,8 @@ export default function ParticipantList({ gate,access,rtc: r, user, host, onClos
               <span className="grower copy">
                 {p.userName}
                 {p.local ? " (you)" : ""}
+                {p.delegate && <small className="assistantTag">{delegateLabel(p.delegate)}</small>}
+                {p.away && <small className="breakTag">On a break</small>}
               </span>
               {p.isHost && <Crown aria-label="Host" size={17} />}
               {r.raisedHands.some((h) => h.socketId === p.socketId) && (
@@ -86,6 +90,11 @@ export default function ParticipantList({ gate,access,rtc: r, user, host, onClos
             </>
           ) : (
             <>
+              {askPerson && (
+                <button className="blue" onClick={() => askPerson(peer.userId)}>
+                  Ask a question
+                </button>
+              )}
               <button
                 disabled={busy}
                 onClick={() => apply(peer.audioLocked ? "allow-audio" : "mute-audio")}

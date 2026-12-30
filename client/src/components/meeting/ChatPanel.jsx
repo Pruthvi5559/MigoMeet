@@ -9,6 +9,17 @@ const EmojiPicker = React.lazy(() => import("emoji-picker-react"));
 
 function Picker({anchor,close,choose}){
  const ref=useRef(null);
+ // Search may replace the focused result before the next keystroke.
+ useEffect(()=>{
+ function escape(event){
+ if(event.key!=="Escape"||event.isComposing||!ref.current?.open)return;
+ event.preventDefault();
+ event.stopPropagation();
+ close();
+ }
+ window.addEventListener("keydown",escape,true);
+ return ()=>window.removeEventListener("keydown",escape,true);
+ },[close]);
  React.useLayoutEffect(()=>{
  const d=ref.current,v=window.visualViewport;
  function place(){
@@ -24,7 +35,8 @@ function Picker({anchor,close,choose}){
  v?.addEventListener("resize",place);v?.addEventListener("scroll",place);window.addEventListener("resize",place);
  return ()=>{v?.removeEventListener("resize",place);v?.removeEventListener("scroll",place);window.removeEventListener("resize",place);d.close()}
  },[anchor]);
- return <dialog aria-label="Choose emoji" className="emojiSheet" ref={ref} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===ref.current)close()}}>
+ return <dialog aria-label="Choose emoji" className="emojiSheet" ref={ref}
+ onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===ref.current)close()}}>
  <div className="row spread"><strong>Emoji</strong><Icon label="Done choosing emoji" onClick={close}><XIcon size={18}/></Icon></div>
  <React.Suspense fallback="Loading emoji…"><EmojiPicker theme="dark" emojiStyle="native" width="100%" height="100%" autoFocusSearch={false} previewConfig={{showPreview:false}} onEmojiClick={({emoji})=>choose(emoji)}/></React.Suspense>
  </dialog>

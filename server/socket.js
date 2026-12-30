@@ -9,7 +9,14 @@ import { upsertUser } from "./services/userSync.js";
 import { AccessToken } from "livekit-server-sdk";
 
 import {limits, meetingIdPattern} from "./services/meetingPolicy.js";
-const meetingReactions = new Set(["👍","❤️","😂","👏","🎉","😮","🔥","🙌"]);
+import {participationRoom} from "./services/participationRoom.js";
+import {summaries} from "./services/intelligence/context.js";
+import {consents} from "./services/privacy/policy.js";
+import {closeMeeting} from "./services/privacy/retention.js";
+import {forget} from "./services/intelligence/worker.js";
+import {beginCheck, finishCheck, skipCheck} from "./services/deviceCheck.js";
+const messageReactions = new Set(["👍","❤️","😂","👏","🎉","😮","🔥","🙌"]);
+const meetingReactions = new Set(["👋",...messageReactions]);
 
 const getClerkUser = async (userId) => {
     const existingUsers = await sql`SELECT id, name, image, deleted_at FROM users WHERE id = ${userId}`;
@@ -31,6 +38,10 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
     const rooms = new Map();
     const cluster = roomCluster(io,rooms);
     const {broadcast} = cluster;
+    const participation = participationRoom(broadcast);
+    const settle = async options => rooms.size ? participation.settle([...rooms.keys()],options) : undefined;
+    cluster.every(1000,()=>settle());
+    cluster.every(30000,async ()=>{if (rooms.size) await participation.tick([...rooms.keys()])});
     // Order async mutations per room. Never retain an idle room's queue.
     const pending = new Map();
     function enqueue(id, task) {
@@ -117,9 +128,10 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                 enqueue(roomId, async () => {
                     try {
                         if (!socket.connected) return;
-                        if (event !== "join-room" && !await activePeer(roomId,socket.id)) {
-                            reply(false);
-                            return;
+                        if (event !== "join-room") {
+                            const seat = await activePeer(roomId,socket.id);
+                            if (!seat) return reply(false);
+                            Object.assign(currentUser,seat);
                         }
                         reply((await handler(payload)) ?? false);
                     } catch (error) {
@@ -176,7 +188,7 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                     socket.emit("meeting-ended", { message: "This meeting has already ended." });
                     return;
                 }
-                const [attendance] = await sql`SELECT id, removed_at FROM meeting_participants
+                const [attendance] = await sql`SELECT id, removed_at, joined_at FROM meeting_participants
                     WHERE meeting_id = ${meeting.id} AND user_id = ${socket.data.userId}
                     ORDER BY removed_at NULLS LAST, id LIMIT 1`;
                 if (attendance?.removed_at) {
@@ -198,6 +210,8 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
 
                 if (!socket.connected) return;
                 const key=crypto.randomUUID();
+                // A choice made earlier in this meeting still stands after a reconnect.
+                const {listening} = await consents(meeting.id,socket.data.userId);
  const admission = await admit(cluster.owner,roomId,{
                     hostId: meeting.host_id,
                     image: authenticatedUser.image,
@@ -209,6 +223,7 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                     videoEnabled: videoEnabled === true,
                     audioLocked: false,
                     videoLocked: false,
+                    ...(listening !== undefined && {listen:listening}),
                 },maxParticipants,validKey(attempt)?attempt:"",key);
                 if (!admission.peer) {
                     socket.emit("meeting-ended",{message:"Meeting capacity reached or admission closed."});
@@ -244,6 +259,10 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                     canPublishData: false,
                 });
                 socket.emit("livekit-token", { url: process.env.LIVEKIT_URL, token: await liveKitToken.toJwt() });
+                // Someone who arrives late is offered the catch-up the host approved.
+                const catchup = currentUser.isHost || Date.now()-new Date(attendance?.joined_at ?? Date.now()) > 60000 ? null
+                    : (await summaries(meetingDbId,currentUser.userId)).at(-1);
+                if (catchup) socket.emit("catchup-ready",catchup);
                 // History failures should not tear down a valid media session.
                 try {
                     const page = await messagePage(meetingDbId,null,true);
@@ -316,6 +335,22 @@ async function hands(room,rows){
             return true;
         });
 
+        participation.register(ordered,{
+            socket,
+            me:()=>currentUser,
+            meeting:()=>({id:meetingDbId,room:currentRoomId,hostId:currentUser.hostId}),
+            async checkDevice(user,{id,action,credential,enroll,origin},done) {
+                // Same-origin handshakes carry no Origin header. The browser signs its real
+                // origin into the credential, so this only has to be one we already allow.
+                const site = typeof origin === "string" && (!allowedOrigins.length || allowedOrigins.includes(origin)) &&
+                    URL.canParse(origin) ? origin : null;
+                if (action === "begin") return beginCheck(id,user,site,enroll);
+                const ok = action === "finish" ? await finishCheck(id,user.userId,site,credential)
+                    : await skipCheck(id,user.userId,{decline:"declined",unavailable:"unavailable"}[action]);
+                return ok && done(id);
+            },
+        });
+
         ordered("send-reaction", async ({ roomId, emoji } = {}) => {
             if (!isJoined() || roomId !== currentRoomId || !meetingReactions.has(emoji)) return;
             const now = Date.now();
@@ -363,6 +398,8 @@ async function hands(room,rows){
                     senderSocketId: socket.id,
                     reactions: [],
                 });
+                await participation.chat({id:meetingDbId,room:currentRoomId,hostId:currentUser.hostId},currentUser,text,storedMessage)
+                    .catch(error=>console.error("Could not match message",error.code));
                 return true;
             } catch (error) {
                 console.error("Error saving chat message", error.code);
@@ -371,7 +408,7 @@ async function hands(room,rows){
         });
 
         ordered("toggle-message-reaction", async ({ roomId, messageId, emoji } = {}) => {
-            if (!isJoined() || roomId !== currentRoomId || !meetingReactions.has(emoji)) return;
+            if (!isJoined() || roomId !== currentRoomId || !messageReactions.has(emoji)) return;
             const now = Date.now();
             if (now - (socket.data.lastMessageReactionAt || 0) < 200) return;
             socket.data.lastMessageReactionAt = now;
@@ -444,6 +481,8 @@ async function hands(room,rows){
                     return;
                 }
 
+                forget(meetingDbId);
+                await closeMeeting(meetingDbId).catch(error=>console.error("Could not close participation",error.code));
                 await Promise.all([
                     closeMedia(roomId),
                     broadcast(roomId,"meeting-ended",{message:"The meeting has been ended by the host."}),
@@ -477,6 +516,8 @@ async function hands(room,rows){
     });
     return {
         recover:cluster.recover,
+        settle,
+        participation,
         async drain() {
             await cluster.stop();
             while (pending.size) await Promise.all(pending.values());

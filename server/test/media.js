@@ -14,6 +14,26 @@ function poster(video, index) {
   };
   img.src = "/team.jpg";
 }
+// A plain document stands in for a shared screen.
+function slide(video) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1600;
+  canvas.height = 900;
+  const ctx = canvas.getContext("2d");
+  const box = (color, ...rect) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(...rect);
+  };
+  box("#ffffff", 0, 0, 1600, 900);
+  box("#eef1f5", 0, 0, 260, 900);
+  for (let i = 0; i < 9; i++) box(i === 2 ? "#2f6bff" : "#c5ccd6", 36, 60 + i * 52, 120 + ((i * 47) % 70), 14);
+  ctx.fillStyle = "#1a2230";
+  ctx.font = "600 44px sans-serif";
+  ctx.fillText("Service latency by region", 330, 110);
+  [210, 300, 180, 390, 340, 470, 430, 520].forEach((h, i) => box(i % 2 ? "#2f6bff" : "#a9c2ff", 340 + i * 145, 800 - h, 92, h));
+  box("#c5ccd6", 330, 800, 1190, 3);
+  video.poster = canvas.toDataURL("image/png");
+}
 const guests = ["Marcus", "Hana", "Oliver"];
 export class Room {
   remoteParticipants = {
@@ -23,11 +43,12 @@ export class Room {
       return {
         isSpeaking: index === 0,
         getTrackPublication(source) {
-          if (source === "screen") return;
+          if (source === "screen" && window.sharer !== guests[index]) return;
           return {
             track: {
               attach(el) {
                 if (source === "camera") poster(el, index + 1);
+                if (source === "screen") slide(el);
               },
               detach(el) {
                 el.removeAttribute("poster");
@@ -80,6 +101,7 @@ export class Room {
           attach(element) {
             element.dataset.source = source;
             if (source === "camera") poster(element, 0);
+            if (source === "screen") slide(element);
           },
           detach(element) {
             delete element.dataset.source;

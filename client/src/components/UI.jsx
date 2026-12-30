@@ -1,7 +1,7 @@
 import { Component, useLayoutEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { X, Sun, Moon, Monitor } from "lucide-react";
-import { read, save } from "../utils";
+import { read, save, tone } from "../utils";
 export function Logo({ to = "/" }) {
   return (
     <Link className="logo" to={to}>
@@ -20,7 +20,7 @@ export function Icon({ label, children, className = "", ...rest }) {
 export function Avatar({ name, image }) {
   const [failed, set] = useState(false);
   return (
-    <span className="avatar" aria-hidden="true">
+    <span className="avatar" aria-hidden="true" style={{ "--tone": tone(name) }}>
       {image && !failed ? (
         <img alt="" src={image} onError={() => set(true)} />
       ) : (

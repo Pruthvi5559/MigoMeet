@@ -42,6 +42,9 @@ export default function LayoutMenu({ options, update, close, reset }) {
           <option>Fit</option><option>Fill</option>
         </select>
       </label>
+      <label className="row spread">Hide controls while someone shares
+        <input type="checkbox" checked={options.autoHide} onChange={e => update({autoHide:e.target.checked})}/>
+      </label>
       <div className="row spread">
         <button onClick={reset}><RotateCcw size={16}/> Reset layout</button>
         <button className="blue" onClick={close}>Done</button>

@@ -62,6 +62,14 @@ export async function releaseSeat(room,socketId,userId,expiredOnly=false,reconne
             AND user_id=${userId} AND left_at IS NULL AND NOT EXISTS (
                 SELECT 1 FROM meeting_seats WHERE room=${room} AND user_id=${userId}
                 AND expires_at>clock_timestamp())`,
+        // Losing the last connection stops the clock on an open question. It starts
+        // again when the card is back on screen, or ends as uncertain.
+        sql`UPDATE participation_requests SET version=version+1,deadline=NULL,deliver_by=clock_timestamp()+interval '60 seconds',
+            evidence=(evidence-'shown') || jsonb_build_object('dropped',clock_timestamp())
+            WHERE meeting_id=(SELECT id FROM meetings WHERE meeting_id=${room})
+            AND target_user_id=${userId} AND state='open' AND NOT EXISTS (
+                SELECT 1 FROM meeting_seats WHERE room=${room} AND user_id=${userId}
+                AND expires_at>clock_timestamp())`,
     ]);
     return deleted[0]?.peer;
 }

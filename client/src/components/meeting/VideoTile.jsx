@@ -1,7 +1,11 @@
+import { delegateLabel } from "../../lib/participation";
 import { attachTrack } from "./attachTrack";
 import { memo, useRef, useEffect, useState } from "react";
-import { MicOff, Mic, AudioLines, Hand, Ellipsis, SignalLow, MonitorUp, Pin, Maximize, RotateCcw } from "lucide-react";
-import { Avatar, Icon, Modal } from "../UI";
+import { MicOff, Ellipsis, SignalLow, MonitorUp, Pin, PinOff, Maximize, Minimize, RotateCcw, Scan, Crop } from "lucide-react";
+import { Avatar, Icon } from "../UI";
+import { tone } from "../../utils";
+import HandBadge from "./HandBadge";
+import { Menu } from "./Popover";
 import { clamp } from "./layout";
 import toast from "react-hot-toast";
 
@@ -45,11 +49,11 @@ function useZoom(resetId, track) {
 }
 
 function VideoTile({
-  track, name, image, local, mirror, screen, camera, hand, host, speaking, quality,
+  track, name, image, delegate, away, local, mirror, screen, camera, hand, host, speaking, quality,
   muted, pin, tileKey, pinned, measure, fill, setFill, left, top, width, height, zIndex, children, resetId,
 }) {
   const ref = useRef(null), box = useRef(null);
-  const [open, set] = useState(false);
+  const [open, set] = useState(null);
   const [full, setFull] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const zoom = useZoom(resetId,track);
@@ -73,7 +77,6 @@ function VideoTile({
     return () => document.removeEventListener("keydown",exit);
   }, [expanded]);
   async function expand() {
-    set(false);
     if (expanded || !document.fullscreenEnabled) { setExpanded(!expanded); return; }
     try {
       if (document.fullscreenElement === box.current) await document.exitFullscreen();
@@ -86,7 +89,7 @@ function VideoTile({
   const activity = screen ? "Screen" : muted ? "Muted" : speaking ? "Speaking" : "Microphone on";
   return (
     <div data-camera={screen?undefined:tileKey} className={"tile " + (speaking && !screen ? "speaking " : "") + (children ? "floatingSelf " : "") + (expanded ? "expandedTile" : "")}
-      ref={box} style={{left,top,width,height,zIndex}}>
+      ref={box} style={{left,top,width,height,zIndex,"--tone":tone(name)}}>
       {track && camera ? (
         <div className={screen ? "presentationView" : "cameraView"} {...(screen ? zoom.handlers : {})}>
           <video ref={ref} muted autoPlay playsInline
@@ -94,20 +97,21 @@ function VideoTile({
             style={screen ? {transform:zoom.transform} : {objectFit:fill ? "cover" : "contain"}}/>
         </div>
       ) : (
-        <div className="stack justify-items-center">
+        <div className="noVideo">
           <Avatar name={name} image={image}/>
-          <span>{camera ? "Connecting video." : "Camera Off"}</span>
+          <span className={camera ? "" : "sr-only"}>{camera ? "Connecting video" : "Camera Off"}</span>
         </div>
       )}
       <div className="tag row">
         {pinned && <Pin aria-label="Pinned"/>}
         <span className="sr-only">{activity}</span>
-        {screen ? <MonitorUp/> : muted ? <MicOff/> : speaking ? <AudioLines/> : <Mic/>}
-        <span className="cut">{name}{local ? " (you)" : ""}{screen ? " · Screen" : host ? " · Host" : ""}</span>
+        {screen ? <MonitorUp/> : muted ? <MicOff className="muted"/> :
+          speaking && <span className="voice" aria-hidden="true"><i/><i/><i/></span>}
+        <span className="cut">{name}{local ? " (you)" : ""}{screen ? " · Screen" : host ? " · Host" : delegate ? " · " + delegateLabel(delegate) : ""}{!screen && away ? " · On a break" : ""}</span>
         {["poor","lost"].includes(quality) && <SignalLow aria-label="Weak connection"/>}
       </div>
-      {!!hand && !screen && <span role="img" className="hand" aria-label={"Hand raised, position "+hand}><Hand size={18}/>{hand}</span>}
-      <Icon label={"Options for " + name + (screen ? " screen" : "")} className="opts" onClick={() => set(true)}>
+      {!screen && <HandBadge order={hand}/>}
+      <Icon label={"Options for " + name + (screen ? " screen" : "")} className="opts" aria-haspopup="dialog" onClick={e => set(e.currentTarget)}>
         <Ellipsis size={18}/>
       </Icon>
       {screen && <div className="shareActions row">
@@ -116,11 +120,11 @@ function VideoTile({
       </div>}
       {!full && !expanded && children}
       {open && (
-        <Modal title={name} onClose={() => set(false)}>
-          <button onClick={() => { set(false); pin(pinned ? null : tileKey); }}>{pinned ? "Unpin" : "Pin"}</button>
-          {!screen && <button onClick={() => { setFill(tileKey,!fill); set(false); }}>{fill ? "Fit to frame" : "Fill frame"}</button>}
-          <button onClick={expand}>{full || expanded ? "Exit fullscreen" : "Fullscreen"}</button>
-        </Modal>
+        <Menu label={name} anchor={open} close={() => set(null)} items={[
+          [pinned ? PinOff : Pin, pinned ? "Unpin" : "Pin", () => pin(pinned ? null : tileKey)],
+          !screen && [fill ? Scan : Crop, fill ? "Fit to frame" : "Fill frame", () => setFill(tileKey,!fill)],
+          [full || expanded ? Minimize : Maximize, full || expanded ? "Exit fullscreen" : "Fullscreen", expand],
+        ]}/>
       )}
     </div>
   );

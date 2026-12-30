@@ -43,6 +43,7 @@ export function subscribeRoster(socket, peers, refreshRemoteUsers, setRaisedHand
   };
   socket.on("user-toggled-audio", updatePeer);
   socket.on("user-toggled-video", updatePeer);
+  socket.on("participation-flags", updatePeer);
 
   const userLeft = ({ socketId, user: leftUser }) => {
     peers.current.delete(socketId);
@@ -58,6 +59,7 @@ export function subscribeRoster(socket, peers, refreshRemoteUsers, setRaisedHand
     socket.off("user-joined", userJoined);
     socket.off("user-toggled-audio", updatePeer);
     socket.off("user-toggled-video", updatePeer);
+    socket.off("participation-flags", updatePeer);
     socket.off("user-left", userLeft);
   };
 }

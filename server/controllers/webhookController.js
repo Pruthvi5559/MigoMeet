@@ -42,6 +42,7 @@ export const handledClerkWebhook = async (req, res) => {
                         sql`INSERT INTO users(id, name, deleted_at) VALUES (${userId}, 'Deleted user', NOW())
                             ON CONFLICT(id) DO UPDATE SET name = 'Deleted user', email = NULL,
                                 image = NULL, deleted_at = NOW(), plan = 'free'`,
+                        sql`DELETE FROM participation_passkeys WHERE user_id = ${userId}`,
                         sql`UPDATE meetings SET status = 'ended', ended_at = NOW()
                             WHERE host_id = ${userId} AND status = 'active'`,
                         sql`UPDATE meeting_participants SET left_at = NOW()

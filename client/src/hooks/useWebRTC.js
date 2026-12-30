@@ -224,7 +224,9 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
  announced=socketId;
         toast((userName || "A participant") + " raised their hand", {
           id: "hand",
-          duration: 3500,
+          icon: "✋",
+          className: "handToast",
+          duration: 4500,
         });
       }
       setRaisedHands((current) =>

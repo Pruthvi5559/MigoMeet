@@ -3,8 +3,10 @@ import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { createServer } from "../../client/node_modules/vite/dist/node/index.js";
 
-export async function browserFlow(t, apiUrl, seedHistory, addPeers) {
-  const path = (value) => fileURLToPath(new URL(value, import.meta.url));
+const path = (value) => fileURLToPath(new URL(value, import.meta.url));
+
+// The real client with fixture sign-in and media, proxied to the test API.
+export async function clientServer(apiUrl, host = "127.0.0.1") {
   const vite = await createServer({
     root: path("../../client/"),
     envDir: false,
@@ -14,15 +16,20 @@ export async function browserFlow(t, apiUrl, seedHistory, addPeers) {
       "import.meta.env.VITE_BASE_URL": JSON.stringify(""),
     },
     server: {
-      host: "127.0.0.1",
+      host,
       port: 0,
       fs: { allow: [path("../../client/"), path("./")] },
       proxy: { "/api": apiUrl, "/socket.io": { target: apiUrl, ws: true } },
     },
   });
+  await vite.listen();
+  return vite;
+}
+
+export async function browserFlow(t, apiUrl, seedHistory, addPeers) {
+  const vite = await clientServer(apiUrl);
   let activeBrowser;
  t.after(async()=>{await activeBrowser?.close();await vite.close()});
-  await vite.listen();
   const root = vite.resolvedUrls.local[0];
   const browser = await chromium.launch({ channel: process.env.TEST_BROWSER || "msedge", headless: true });
   activeBrowser=browser;
@@ -205,7 +212,7 @@ export async function browserFlow(t, apiUrl, seedHistory, addPeers) {
   await button("Share").click();
   await page.locator(".focusTools").waitFor();
   await page.locator('video[data-source="screen"]').waitFor();
-  await page.getByTitle("Toggle In-Meeting Chat").click();
+  await page.getByRole("button", { name: "Toggle In-Meeting Chat", exact: true }).click();
   const field = page.getByPlaceholder("Type a message...");
   await field.fill("ab");await field.press("ArrowLeft");
  await button("Open emoji picker").click();
@@ -224,12 +231,14 @@ export async function browserFlow(t, apiUrl, seedHistory, addPeers) {
  assert.ok(await categories.count()>=8);
  await categories.nth(2).click();
  await categories.nth(1).click();
- const search=page.locator(".emojiSheet input.epr-search");
+ const search=page.locator(".emojiSheet input");
  await search.fill("heart");
  await page.waitForTimeout(450);
  await page.locator(".emojiSheet button.epr-emoji").first().waitFor();
- await emoji.click();await emoji.click();
+ await emoji.click();await page.locator(".emojiSheet button.epr-emoji").first().click();
  await page.keyboard.press("Escape");
+ await page.locator(".emojiSheet").waitFor({state:"detached"});
+ await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="Message everyone");
  assert.match(await field.inputValue(),/^a..+b$/u);
   await field.fill("Persist 👋");
   await field.press("Enter");
@@ -253,12 +262,12 @@ export async function browserFlow(t, apiUrl, seedHistory, addPeers) {
   await verifyCameraDenial();
   await button("Join meeting").click();
   await page.getByText("Camera Off", { exact: true }).waitFor();
-  await page.getByTitle("Mute Microphone").waitFor();
+  await page.getByRole("button", { name: "Mute Microphone", exact: true }).waitFor();
   await page.reload();
   await verifyCameraDenial();
   await button("Join meeting").click();
   await page.getByText("Camera Off", { exact: true }).waitFor();
-  await page.getByTitle("Toggle In-Meeting Chat").click();
+  await page.getByRole("button", { name: "Toggle In-Meeting Chat", exact: true }).click();
   await page.getByText("Persist 👋", { exact: true }).waitFor();
   await page.locator(".like[aria-pressed=true]").waitFor();
   await page.evaluate(() => (sessionStorage.signedOut = "yes"));
@@ -270,7 +279,7 @@ export async function browserFlow(t, apiUrl, seedHistory, addPeers) {
   await verifyCameraDenial();
   await button("Join meeting").click();
   await page.getByText("Camera Off", { exact: true }).waitFor();
-  await page.getByTitle("Mute Microphone").waitFor();
+  await page.getByRole("button", { name: "Mute Microphone", exact: true }).waitFor();
   await button("Leave").click();
   await button("End meeting for everyone").click();
   await page.getByText(/ended by the host/).waitFor();

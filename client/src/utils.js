@@ -21,6 +21,9 @@ export async function copy(value) {
     toast.error("Copy failed. Select the text to copy it manually.");
   }
 }
+// A steady colour for each person, so they are easy to find without a camera.
+const tones = ["#3565c9", "#1f7f78", "#a8562f", "#a63f58", "#5b7a34", "#3f7696", "#8a6a1f"];
+export const tone = (name = "") => tones[[...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 9973, 7) % tones.length];
 export const time = (value) =>
   new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 export const date = (value) =>

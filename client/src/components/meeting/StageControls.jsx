@@ -1,16 +1,15 @@
-import { GripVertical } from "lucide-react";
 import { useRef } from "react";
 import { clamp, defaults } from "./layout";
 
 export function Divider({ divider, change, preview }) {
   const drag = useRef(null);
-  const { min, max, rail } = divider;
+  const { min, max, rail, left, top, height } = divider;
   const value = e => Math.round(clamp(drag.current.width + drag.current.x - e.clientX, min, max));
   return (
     <div className="cameraDivider" role="separator" tabIndex={0} aria-label="Participant sidebar width"
       title="Drag or use arrow keys. Double-click to reset."
       aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max} aria-valuenow={rail}
-      style={{right:rail}}
+      style={{left,top,height}}
       onDoubleClick={() => change({sidebarWidth:defaults.sidebarWidth})}
       onKeyDown={e => {
         const next = { ArrowLeft:rail+10, ArrowRight:rail-10, Home:min, End:max, Enter:defaults.sidebarWidth }[e.key];
@@ -29,7 +28,7 @@ export function Divider({ divider, change, preview }) {
         preview(null);
       }}
       onLostPointerCapture={() => { drag.current = null; preview(null); }}>
-      <GripVertical size={16}/>
+      <i/>
     </div>
   );
 }

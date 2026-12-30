@@ -34,6 +34,7 @@ const io = new Server(server, {
 
 const lifecycle = setupSocketIO(io, { allowedOrigins })
 app.locals.accountDeleted = lifecycle?.accountDeleted;
+app.locals.participation = lifecycle?.participation;
 
 //centralized error handler
 app.use((err, _req, res, _next)=>{

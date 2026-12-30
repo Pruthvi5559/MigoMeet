@@ -110,3 +110,43 @@ test("split, focus, collapsed and speaker modes respect explicit choices", () =>
   assert.equal(selectView(people,{...defaults,hideSelf:true}).pip,false);
 });
 
+test("a shared screen and the people beside it share top and bottom edges", () => {
+  const near = (a,b) => assert.ok(Math.abs(a-b)<.01, a+" is not "+b);
+  for (const [w,h] of [[1416,876],[1256,696],[1896,1056]]) {
+    for (const [ratio,count] of [[16/9,3],[16/9,4],[16/9,5],[16/10,3],[16/10,5],[4/3,3],[4/3,5]]) {
+      const plan = geometry(w,h,Array(count).fill(16/9),defaults,true,false,ratio);
+      const last = plan.slots.at(-1);
+      assert.equal(plan.slots.length,count);
+      assert.ok(plan.divider);
+      near(plan.main.width/plan.main.height,ratio);
+      near(plan.slots[0].top,plan.main.top);
+      if (last.height < last.width/1.2-.01) near(last.top+last.height,plan.main.top+plan.main.height);
+      // The whole group is centred.
+      near(plan.main.left,w-last.left-last.width);
+      near(plan.slots[0].left-plan.main.left-plan.main.width,12);
+    }
+  }
+});
+
+test("a crowd and its pager stay level with the shared screen", () => {
+  const plan = geometry(1416,876,Array(20).fill(16/9),defaults,true);
+  assert.ok(Math.abs(plan.slots[0].top-plan.main.top)<.01);
+  assert.ok(Math.abs(plan.nav.top+plan.nav.height-plan.main.top-plan.main.height)<.01);
+  assert.ok(plan.slots.length>=3);
+});
+
+test("a strip sits directly under the shared screen and spans it", () => {
+  const plan = geometry(744,860,Array(4).fill(16/9),defaults,true);
+  assert.ok(Math.abs(plan.slots[0].top-plan.main.top-plan.main.height-12)<.01);
+  const last = plan.slots.at(-1);
+  assert.ok(Math.abs(plan.slots[0].left-plan.main.left)<.01);
+  assert.ok(Math.abs(last.left+last.width-plan.main.left-plan.main.width)<.01);
+});
+
+test("opening a panel moves people under the shared screen instead of shrinking it", () => {
+  const sources = Array(3).fill(16/9);
+  const plan = geometry(1044,876,sources,defaults,true);
+  assert.ok(!plan.divider && plan.slots.length===3);
+  assert.ok(plan.main.width>1000);
+  assert.ok(geometry(1044,876,sources,{...defaults,position:"Right"},true).divider);
+});

@@ -45,6 +45,31 @@ The project is intended for people who want a straightforward way to start or jo
 - Send real-time chat messages; meeting messages are stored in the database.
 - Review meeting sessions, participants, and chat history.
 
+### Questions and decisions
+
+- The host can ask one person for an answer, an update or a task. Each request records whether it reached the device, whether it was on screen and how the person replied.
+- The reply time starts once the question is on screen and pauses if the connection drops. Both people see the same countdown, and "Need more time" really adds time.
+- A missed reply counts only when delivery was confirmed. Anything else is shown as "Delivery uncertain". Listening quietly is never recorded.
+- People can type, speak, ask for a repeat, report a tech problem or say they are stepping away. A chat message or speech counts as the answer only after the person confirms it.
+- After one missed question a private reminder is shown, then a recap with more time. After three the host may offer an optional passkey check, and is then asked to look at the full history. The host can check in privately, give more time, dismiss the concern or remove someone. Nobody is scored, ranked or removed automatically.
+- The host and the person asked see the same record, in the meeting and in Sessions. The person asked can correct it.
+
+### Plan, roles and catch-ups
+
+- The host can keep the current topic, decisions with their history, and tasks. Someone who mentions a replaced decision gets a private note.
+- A catch-up is drafted from decisions and tasks. Nobody sees it until the host has checked and shared it.
+- A quick check asks everyone one voluntary question. The host sees how many replied, not who.
+- The host can give people a role and an area of work. Questions can then be suggested to the host, or sent automatically when the link is on record. This is off by default. Nobody is asked while on a break, presenting, observing or cut off, or more often than the host allows.
+- People can show that AI assists them, takes notes for them or represents them. A representative's reply is never counted as the person's own.
+
+### Optional help that needs permission
+
+- **Speech pick-up** runs only while everyone agrees, and picks up only the people who share their microphone for it. Each browser's own speech service makes the text. The server keeps it in memory for up to two minutes and never stores it.
+- **Camera check-ins** look for a person in the picture, on that person's own device, with [MediaPipe](https://ai.google.dev/edge/mediapipe). Pictures never leave the device. After about 90 seconds away the person gets a private "still here?". The host is not told and nothing is counted.
+- **AI suggestions** use the separate [AI service](ai-service/README.md). It only suggests, and the host confirms. Without it, built-in rules find questions, decisions and tasks.
+
+What it cannot show: that someone heard or understood a question, that they listened throughout, who unlocked a device, or that a reply was written without AI help.
+
 ### Accounts and plans
 
 - Sign in and sign up through Clerk.
@@ -62,6 +87,8 @@ The project is intended for people who want a straightforward way to start or jo
 | Audio/video | LiveKit and WebRTC |
 | Database | PostgreSQL through Neon’s serverless driver |
 | Authentication | Clerk |
+| Optional AI suggestions | Python, FastAPI, Claude API |
+| Optional camera check-ins | MediaPipe Tasks, in the browser |
 | Development tools | npm, Oxlint, Nodemon |
 
 ## Architecture
@@ -92,12 +119,14 @@ flowchart LR
 
 ```text
 MigoMeet/
+├── ai-service/                 # Optional AI suggestions (Python)
 ├── client/
 │   ├── public/                 # App icons, logo, and background images
 │   ├── src/
 │   │   ├── components/         # Shared UI, meeting, and session components
 │   │   ├── config/             # API and Socket.IO client configuration
-│   │   ├── hooks/              # WebRTC and chat hooks
+│   │   ├── hooks/              # WebRTC, chat and participation hooks
+│   │   ├── workers/            # On-device camera check-in
 │   │   ├── pages/              # Landing, dashboard, auth, room, settings, pricing, sessions
 │   │   ├── assets/             # UI asset references and sample data
 │   │   ├── App.jsx             # Application routes
@@ -111,7 +140,11 @@ MigoMeet/
     ├── middleware/auth.js      # Clerk-backed REST route protection
     ├── routes/                 # Meeting REST routes
     ├── scripts/                # Clerk user synchronization script
-    ├── services/               # User synchronization logic
+    ├── services/               # User synchronization, rooms and participation
+    │   ├── evidence/           # What a delivery or a missed reply can show
+    │   ├── automation/         # When to ask, remind or ask the host to review
+    │   ├── intelligence/       # Questions, decisions and tasks in text
+    │   └── privacy/            # Meeting settings, consent and deletion
     ├── server.js               # Express and Socket.IO server setup
     └── socket.js               # Meeting events and media tokens
 ```
@@ -153,7 +186,7 @@ For local development, set the client API URL to `http://localhost:3000` and all
 
 ### Set up the database
 
-Set `DATABASE_URL` to your Neon PostgreSQL connection string. On startup, the application creates the `users`, `meetings`, `meeting_participants`, `meeting_messages`, `meeting_message_reactions`, `meeting_seats`, and `meeting_signals` tables if they do not already exist.
+Set `DATABASE_URL` to your Neon PostgreSQL connection string. On startup, the application creates the `users`, `meetings`, `meeting_participants`, `meeting_messages`, `meeting_message_reactions`, `meeting_seats`, `meeting_signals`, `meeting_decisions`, `participation_requests`, `participation_events`, `participation_passkeys`, `participation_opportunities`, `meeting_requests`, `meeting_policies`, `meeting_roles`, `meeting_consents`, `meeting_topics`, `meeting_action_items`, `participation_evidence`, `participation_states`, `participation_interventions`, `verification_attempts`, and `meeting_summaries` tables if they do not already exist.
 
 Deploy the client and API together. All API replicas must share the database and LiveKit project. The API requires network access to the LiveKit RoomService endpoint and permissions to administer participants and delete rooms. Route polling requests for each Socket.IO connection to the same replica or use WebSocket transport. See [deployment checks](docs/KNOWN_LIMITATIONS.md).
 
@@ -186,18 +219,22 @@ Vite prints the client URL when it starts. The backend defaults to `http://local
 | `CLERK_SECRET_KEY` | Server | Yes for Clerk server integration | Clerk server secret key. Keep it private. |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Server | Yes | LiveKit room endpoint and token signing credentials. |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | Server | Yes for webhook verification | Secret used to verify Clerk webhook requests. |
+| `PARTICIPATION_RETENTION_DAYS` | Server | No | Days before questions and replies are deleted; defaults to `30`. |
+| `AI_SERVICE_URL`, `AI_SERVICE_TOKEN` | Server | No | Address and shared secret of the optional AI service. AI suggestions stay off without them. |
+| `VITE_PRESENCE_MODEL_URL` | Client | No | Where browsers load the camera check-in model. Defaults to Google's MediaPipe storage. Set it to host the file yourself. |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Client | Yes | Clerk publishable key; the client throws an error when it is missing. |
 | `VITE_BASE_URL` | Client | Yes | Base URL used by the API and Socket.IO clients. Socket.IO defaults to `http://localhost:3000` if it is omitted. |
 
-The repository does not include an environment-variable example file. Obtain Clerk credentials and webhook signing secrets from your Clerk configuration. Do not place secret keys in client-side `VITE_` variables.
+`server/.env.example` lists the server settings. Obtain Clerk credentials and webhook signing secrets from your Clerk configuration. Do not place secret keys in client-side `VITE_` variables.
 
 ## Usage
 
 1. Open the landing page and sign in, register or enter an invitation. A shared meeting link returns to the meeting after authentication.
 2. Choose New meeting to create a room now or copy a link for later. Both choices consume a creation. You can also paste a code or a link on the dashboard.
-3. Check your camera and microphone privately. Only Join meeting requests attendance. Use HTTPS or localhost for media.
-4. Open More for device controls and layouts. On mobile it also contains sharing, hands and reactions. Leaving keeps the room open. Only the host can end it for everyone.
-5. Use Sessions to filter meetings and review attendance or search chats. Use Settings to change devices, meeting defaults, appearance, notifications and billing.
+3. Check your camera and microphone privately. Only Join meeting requests attendance. Use HTTPS or localhost for media and passkeys.
+4. Open More for device controls and layouts. On mobile it also contains sharing, hands and reactions. Leaving keeps the room open. Only the host can end it for everyone. On a computer, the control bar slides away while someone shares a screen. Move the mouse to the bottom edge to bring it back, or turn this off under Layout.
+5. As the host, open Questions to ask someone, keep the plan, set roles or change settings. Everyone else finds their own record, the plan and their privacy choices there. On mobile it is under More.
+6. Use Sessions to filter meetings and review attendance or search chats. Use Settings to change devices, meeting defaults, appearance, notifications and billing.
 
 See [redesign report](docs/UI_UX_REDESIGN_REPORT.md), [design system](docs/DESIGN_SYSTEM.md), [accessibility](docs/ACCESSIBILITY.md) and [isolated verification](docs/TESTING.md).
 
@@ -212,6 +249,15 @@ All `/api/meetings` endpoints below are protected by Clerk authentication and ex
 | `GET` | `/api/meetings/stats` | Get the current user’s plan and meeting statistics. | None | Clerk |
 | `GET` | `/api/meetings/sessions` | List up to 20 session summaries with participant and message counts. Pass the returned nextBefore as the before query for older results. | None | Clerk |
 | `GET` | `/api/meetings/sessions/:id` | Get participants and the latest 50 messages. Use before=nextBefore for older messages. `:id` is the meeting code. | None | Clerk |
+| `GET` | `/api/meetings/sessions/:id/participation` | Get questions, replies and decisions. The host gets every question; others get their own. | None | Clerk |
+| `POST` | `/api/meetings/sessions/:id/participation` | Correct your own entry. | `{ "id": "12", "text": "I answered in chat" }` | Clerk |
+| `GET`, `PATCH` | `/api/meetings/:id/policy` | Read the meeting's settings, or change them as the host. | `{ "asking": "suggest", "version": 3 }` | Clerk |
+| `POST` | `/api/meetings/:id/consent` | Give or withdraw your permissions. | `{ "listening": true }` | Clerk |
+| `GET`, `PUT` | `/api/meetings/:id/roles` | Read roles, or set them as the host. People see only their own. | `{ "roles": [{ "userId": "...", "role": "owner", "responsibility": "Database" }] }` | Clerk |
+| `GET` | `/api/meetings/:id/context` | Get topics, decisions and tasks. | None | Clerk |
+| `GET`, `POST` | `/api/meetings/:id/summary` | Read catch-ups, or draft and share one as the host. | `{ "draft": true }` | Clerk |
+| `GET` | `/api/meetings/:id/insights` | Get each status with its reason, the help offered and the questions behind it. The host gets everyone; others get their own. | None | Clerk |
+| `POST` | `/api/meetings/:id/review` | Check in privately, give more time or dismiss a concern. Host only. | `{ "userId": "...", "action": "contact" }` | Clerk |
 | `GET` | `/api/meetings/:meetingId` | Look up a meeting by code and check whether it is active. | `:meetingId` is the meeting code. | Clerk |
 | `POST` | `/api/clerk` | Receive Clerk user webhooks for `user.created`, `user.updated`, and `user.deleted`. | Clerk webhook JSON payload | Clerk webhook signature |
 

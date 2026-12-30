@@ -26,7 +26,10 @@ function useStageSize(ref) {
   return size;
 }
 
-export default function VideoGrid({ rtc, user, host, options, mirror, pinned, pin, change, resetId }) {
+// Cropping is fine until it costs too much of the picture, such as a phone held upright.
+const crops = (source, frame) => Math.min(source/frame,frame/source) > .5;
+
+export default function VideoGrid({ rtc, user, host, options, mirror, pinned, pin, change, resetId, panel }) {
   const ref = useRef(null), swipe = useRef(null);
   const [width, height] = useStageSize(ref);
   const pageKey = JSON.stringify([pinned,options.layout,resetId]);
@@ -80,8 +83,11 @@ export default function VideoGrid({ rtc, user, host, options, mirror, pinned, pi
     });
   }, [resetId,options.fill]);
   const ratio = p => (p && (p.screen || p.videoEnabled) && dimensions[p.key]) || 16/9;
-  const plan = geometry(width,height,rest.map(ratio),
+  // On phones the frame's buttons get a row of their own instead of covering it.
+  const row = focus && !pip && width < 600 && height >= 240 ? 46 : 0;
+  const plan = geometry(width,height-row,rest.map(ratio),
     {...options,sidebarWidth:preview ?? options.sidebarWidth},!!focus,pip,ratio(focus));
+  if (row) for (const box of [plan.main,...plan.slots,plan.nav]) if (box) box.top += row;
   const self = useSelfView(width,height,ratio(cameras[0]),resetId);
   const capacity = plan.slots.length;
   const pages = capacity ? Math.ceil(rest.length / capacity) : 1;
@@ -90,6 +96,16 @@ export default function VideoGrid({ rtc, user, host, options, mirror, pinned, pi
   const visible = rest.slice(from,from+capacity);
   const talking = rest.findIndex(t => !t.screen && t.key === speaker && t.speaking);
   const jump = capacity && talking >= 0 ? Math.floor(talking/capacity) : -1;
+  // Tiles glide to their places when the arrangement changes, but follow the
+  // pointer directly while someone resizes or drags.
+  const shape = JSON.stringify([focus?.key,visible.map(p => p.key),!!plan.divider,panel,resetId]);
+  const [motion, setMotion] = useState({shape,moving:false});
+  if (motion.shape !== shape) setMotion({shape,moving:true});
+  useEffect(() => {
+    if (!motion.moving) return;
+    const timer = setTimeout(() => setMotion(old => ({...old,moving:false})), 420);
+    return () => clearTimeout(timer);
+  }, [motion]);
   function toggleStrip() {
     if (options.layout === "Focus only") change({layout: "Automatic", hideStrip:false});
     else change({hideStrip:!!capacity});
@@ -100,10 +116,10 @@ export default function VideoGrid({ rtc, user, host, options, mirror, pinned, pi
       <VideoTile key={p.key} {...style} mirror={mirror} pinned={p.key === pinned}
         pin={pinTile} tileKey={p.key}
         name={p.userName} local={p.local} image={p.image} screen={p.screen}
-        camera={p.screen || p.videoEnabled} track={track} host={p.isHost}
+        camera={p.screen || p.videoEnabled} track={track} host={p.isHost} delegate={p.delegate} away={p.away}
         muted={!p.audioEnabled} speaking={p.speaking} quality={p.quality}
         hand={1+rtc.raisedHands.findIndex(h => h.socketId === (p.local ? rtc.localSocketId : p.socketId))}
-        measure={measure} fill={framing[p.key] ?? options.fill}
+        measure={measure} fill={framing[p.key] ?? (options.fill && crops(ratio(p),style.width/style.height))}
         setFill={setFill}
         resetId={resetId}>
         {floating && self.handles}
@@ -117,7 +133,7 @@ export default function VideoGrid({ rtc, user, host, options, mirror, pinned, pi
   const shift = lastRow ? (width - plan.slots[visible.length-1].left - plan.slots[visible.length-1].width -
     plan.slots[visible.length-lastRow].left) / 2 : 0;
   return (
-    <div className="gridArea" ref={ref}
+    <div className={"gridArea" + (motion.moving && preview === null ? " moving" : "")} ref={ref}
       onTouchStart={e => {
         swipe.current = e.touches.length === 1 && !e.target.closest("button, .presentationView, [role=separator]")
           ? e.touches[0] : null;
@@ -132,9 +148,8 @@ export default function VideoGrid({ rtc, user, host, options, mirror, pinned, pi
       }}>
       {rtc.remoteUsers.map(p => p.audioTrack && <AudioTrack key={p.socketId} track={p.audioTrack}/>)}
       {controls && (
-        <div className="focusTools row" style={{width:plan.main.width}}>
-          <span className="cut">{focus.userName}{focus.screen ? " · Screen" : ""}</span>
-          <span className="grower"/>
+        <div className={"focusTools row" + (row ? " ownRow" : "")}
+          style={{left:plan.main.left,top:plan.main.top-row,width:row ? plan.main.width : undefined}}>
           {showShare && <button onClick={() => setVisit(share.key)}>View share</button>}
           {visiting && <button onClick={() => setVisit(null)}>{manual ? "Back to pin" : "View share"}</button>}
           {focus.screen && !visiting &&
@@ -145,7 +160,7 @@ export default function VideoGrid({ rtc, user, host, options, mirror, pinned, pi
         </div>
       )}
       {[
-        ...(focus && plan.main ? [tile(focus,controls ? {...plan.main,top:46,height:plan.main.height-46} : plan.main)] : []),
+        ...(focus && plan.main ? [tile(focus,plan.main)] : []),
         ...(pip && plan.main ? [tile(cameras[0],self.style,true)] : []),
         ...visible.map((p,i) => tile(p,i < visible.length-lastRow ? plan.slots[i] :
           {...plan.slots[i],left:plan.slots[i].left+shift})),

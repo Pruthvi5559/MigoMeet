@@ -1,139 +1,160 @@
-import {Palette} from "./meeting/Reactions";
-import {
-  Mic,
-  MicOff,
-  Video,
-  VideoOff,
-  MonitorUp,
-  MonitorOff,
-  Hand,
-  Smile,
-  Users,
-  MessageSquare,
-  Ellipsis,
-  PhoneOff,
-  ChevronUp,
-  Lock,
-} from "lucide-react";
-import { Icon, Modal } from "./UI";
-import { Selectors } from "./Devices";
 import { useState } from "react";
+import {
+  Mic, MicOff, Video, VideoOff, MonitorUp, MonitorX, Hand, SmilePlus, Users, MessageSquareText, Ellipsis,
+  PhoneOff, ChevronUp, Lock, MessageCircleQuestionMark, LayoutGrid, Link2, Maximize, Settings2, Info, ShieldCheck,
+} from "lucide-react";
 import toast from "react-hot-toast";
+import { Modal } from "./UI";
+import { Selectors } from "./Devices";
+import { Palette } from "./meeting/Reactions";
+import Popover, { Menu } from "./meeting/Popover";
+
+// One button of the bar. The tooltip is short, the label is what screen readers say.
+function Key({ symbol: Symbol, label, tip = label, className = "", badge, children, ...rest }) {
+  return (
+    <button type="button" aria-label={label} data-tip={tip} className={"key " + className} {...rest}>
+      <Symbol size={21} />
+      {children}
+      {!!badge && <span className="badge">{badge}</span>}
+    </button>
+  );
+}
+
 export default function ControlBar({
-  rtc: r,
-  chat,
-  waiting,people,
-  togglePeople,
-  menu,
-  setMenu,
-  prefs,
-  change,
-  leave,
-  layoutSelect,
+  ref, rtc: r, chat, questions, waiting, people, togglePeople, menu, setMenu, prefs, change, leave, info,
+  invite, copyLink, fullscreen, tucked,
 }) {
   const [ending, end] = useState(false),
-    [switching, wait] = useState(false);
+    [switching, wait] = useState(false),
+    [anchor, place] = useState(null);
   const ready = r.status === "Connected";
   const raised = r.raisedHands.some((h) => h.socketId === r.localSocketId);
   const sharing = r.screenShareEnabled;
+  const cannotShare = r.pending.share || !navigator.mediaDevices?.getDisplayMedia;
+  const count = 1 + r.remoteUsers.length;
   const close = () => setMenu("");
-  const secondary = [
-    [
-      sharing ? MonitorOff : MonitorUp,
-      sharing ? "Stop sharing" : "Share",
-      sharing ? "Stop Screen Sharing" : "Share Screen",
-      r.toggleScreenShare,
-      sharing,
-      r.pending.share || !navigator.mediaDevices?.getDisplayMedia,
-    ],
-    [
-      Hand,
-      raised ? "Lower hand" : "Raise hand",
-      raised ? "Lower hand" : "Raise hand",
-      r.toggleRaisedHand,
-      raised,
-    ],
-    [Smile, "React", "Send a reaction", () => setMenu("Reactions")],
-    [Users, "People (" + (1 + r.remoteUsers.length) + ")", "Participants", togglePeople, people],
-  ];
-  const controls = [
-    [
-      r.audioLocked ? Lock : r.audioEnabled ? Mic : MicOff,
-      r.audioLocked ? "Locked" : r.audioEnabled ? "Mute" : "Unmute",
-      r.audioLocked ? "Mic locked by host" : r.audioEnabled ? "Mute Microphone" : "Unmute Microphone",
-      r.toggleAudio,
-      false,
-      r.audioLocked || r.pending.mic,
-    ],
-    [
-      r.videoLocked ? Lock : r.videoEnabled ? Video : VideoOff,
-      r.videoLocked ? "Locked" : "Camera",
-      r.videoLocked ? "Camera locked by host" : r.videoEnabled ? "Turn Off Camera" : "Turn On Camera",
-      r.toggleVideo,
-      false,
-      r.videoLocked || r.pending.cam,
-    ],
-    ...secondary,
-    [MessageSquare, "Chat", "Toggle In-Meeting Chat", chat.toggleChat, chat.isChatOpen],
-    [Ellipsis, "More", "More options", () => setMenu("More options")],
-  ];
+  const open = (name) => (e) => {
+    place(e.currentTarget);
+    setMenu(name);
+  };
   return (
     <>
-      <div className="row dock">
-        {controls.map(([Symbol, label, title, action, active, disabled], i) => (
-          <div key={i} className={"ctrl c" + i}>
-            <div className="row">
-              <Icon
-                label={title}
-                aria-pressed={i < 2 ? (i === 0 ? r.audioEnabled : r.videoEnabled) : active}
-                className={
-                  active ? "on" : (i === 0 && !r.audioEnabled) || (i === 1 && !r.videoEnabled) ? "off" : ""
-                }
-                disabled={disabled || (!ready && i < 6)}
-                onClick={action}
-              >
-                <Symbol size={22} />{i===5&&(waiting||r.raisedHands.length)>0&&<span className="badge">{waiting||r.raisedHands.length}</span>}
-                {i === 6 && chat.unreadCount > 0 && <span className="badge">{chat.unreadCount}</span>}
-              </Icon>
-              {i < 2 && (
-                <Icon
-                  className="pick"
-                  disabled={!ready}
-                  label={i ? "Camera devices" : "Audio devices"}
-                  onClick={() => setMenu("Device settings")}
-                >
-                  <ChevronUp size={15} />
-                </Icon>
-              )}
-            </div>
-            <small>{label}</small>
-          </div>
-        ))}
-        <button className="red leave" onClick={() => setMenu("Leave meeting?")}>
-          <PhoneOff size={20} />
-          Leave
+      <div className={"dock" + (tucked ? " tucked" : "")} ref={ref} role="toolbar" aria-label="Meeting controls">
+        <button type="button" className="dockInfo" aria-label="Meeting information" onClick={() => setMenu("Meeting information")}>
+          {info}
         </button>
+        <div className="dockMain">
+          <div className="split">
+            <Key
+              symbol={r.audioLocked ? Lock : r.audioEnabled ? Mic : MicOff}
+              label={r.audioLocked ? "Mic locked by host" : r.audioEnabled ? "Mute Microphone" : "Unmute Microphone"}
+              tip={r.audioLocked ? "Locked by host" : r.audioEnabled ? "Mute" : "Unmute"}
+              className={r.audioEnabled ? "" : "off"}
+              aria-pressed={r.audioEnabled}
+              disabled={r.audioLocked || r.pending.mic || !ready}
+              onClick={r.toggleAudio}
+            />
+            <button type="button" className="pick" aria-label="Audio devices" data-tip="Audio devices" disabled={!ready} onClick={open("Device settings")}>
+              <ChevronUp size={15} />
+            </button>
+          </div>
+          <div className="split">
+            <Key
+              symbol={r.videoLocked ? Lock : r.videoEnabled ? Video : VideoOff}
+              label={r.videoLocked ? "Camera locked by host" : r.videoEnabled ? "Turn Off Camera" : "Turn On Camera"}
+              tip={r.videoLocked ? "Locked by host" : r.videoEnabled ? "Turn off camera" : "Turn on camera"}
+              className={r.videoEnabled ? "" : "off"}
+              aria-pressed={r.videoEnabled}
+              disabled={r.videoLocked || r.pending.cam || !ready}
+              onClick={r.toggleVideo}
+            />
+            <button type="button" className="pick" aria-label="Camera devices" data-tip="Camera devices" disabled={!ready} onClick={open("Device settings")}>
+              <ChevronUp size={15} />
+            </button>
+          </div>
+          <Key
+            symbol={sharing ? MonitorX : MonitorUp}
+            label={sharing ? "Stop Screen Sharing" : "Share Screen"}
+            tip={sharing ? "Stop sharing" : "Share screen"}
+            className={"roomy" + (sharing ? " on" : "")}
+            aria-pressed={sharing}
+            disabled={cannotShare || !ready}
+            onClick={r.toggleScreenShare}
+          />
+          <Key
+            symbol={Hand}
+            label={raised ? "Lower hand" : "Raise hand"}
+            className={"roomy handKey" + (raised ? " raised" : "")}
+            aria-pressed={raised}
+            disabled={!ready}
+            onClick={r.toggleRaisedHand}
+          />
+          <Key
+            symbol={SmilePlus}
+            label="Send a reaction"
+            tip="React"
+            className="roomy"
+            aria-haspopup="dialog"
+            disabled={!ready}
+            onClick={open("Reactions")}
+          />
+          <Key symbol={Ellipsis} label="More options" className="moreKey" aria-haspopup="dialog" onClick={open("More options")} />
+          <Key symbol={PhoneOff} label="Leave" className="leave red" aria-haspopup="dialog" onClick={open("Leave meeting?")} />
+        </div>
+        <div className="dockSide">
+          {invite && <Key symbol={Link2} label="Copy link" tip="Copy invite link" className="roomy spare" onClick={copyLink} />}
+          <Key symbol={LayoutGrid} label="Layout" className="roomy spare" aria-haspopup="dialog" onClick={open("Meeting layout")} />
+          {fullscreen && <Key symbol={Maximize} label="Toggle fullscreen" tip="Fullscreen" className="roomy spare" onClick={fullscreen} />}
+          <span className="rule roomy spare" />
+          <Key
+            symbol={Users}
+            label="Participants"
+            className={"roomy" + (people ? " on" : "") + (!waiting && r.raisedHands.length ? " hands" : "")}
+            aria-pressed={people}
+            badge={waiting || r.raisedHands.length}
+            onClick={togglePeople}
+          >
+            <span className="count" aria-hidden="true">{count}</span>
+            <small className="sr-only">People ({count})</small>
+          </Key>
+          <Key
+            symbol={MessageSquareText}
+            label="Toggle In-Meeting Chat"
+            tip="Chat"
+            className={"chatKey" + (chat.isChatOpen ? " on" : "")}
+            aria-pressed={chat.isChatOpen}
+            badge={chat.unreadCount}
+            onClick={chat.toggleChat}
+          />
+          <Key
+            symbol={MessageCircleQuestionMark}
+            label="Questions and decisions"
+            tip="Questions"
+            className={"roomy" + (questions.open ? " on" : "")}
+            aria-pressed={questions.open}
+            badge={questions.waiting ? 1 : 0}
+            onClick={questions.toggle}
+          />
+        </div>
       </div>
       {menu === "More options" && (
-        <Modal title={menu} onClose={close}>
-          {secondary.map(([Symbol, label, title, action, , disabled]) => (
-            <button
-              className="extra"
-              key={title}
-              disabled={!ready || disabled}
-              onClick={() => {
-                close();
-                action();
-              }}
-            >
-              <Symbol size={18} />
-              {label}
-            </button>
-          ))}
-          {leave.host&&<button onClick={()=>setMenu("Meeting access")}>Meeting access</button>}{layoutSelect}
-          <button onClick={() => setMenu("Device settings")}>Device settings</button>
-          <button onClick={() => setMenu("Meeting information")}>Meeting information</button>
-        </Modal>
+        <Menu
+          label={menu}
+          anchor={anchor}
+          close={close}
+          items={[
+            [sharing ? MonitorX : MonitorUp, sharing ? "Stop sharing" : "Share", r.toggleScreenShare, { className: "extra", disabled: cannotShare || !ready }],
+            [Hand, raised ? "Lower hand" : "Raise hand", r.toggleRaisedHand, { className: "extra", disabled: !ready }],
+            [SmilePlus, "React", () => setMenu("Reactions"), { className: "extra", disabled: !ready }],
+            [Users, "People (" + count + ")", togglePeople, { className: "extra" }],
+            [MessageCircleQuestionMark, "Questions", questions.toggle, { className: "extra" }],
+            invite && [Link2, "Copy invite link", copyLink],
+            leave.host && [ShieldCheck, "Meeting access", () => setMenu("Meeting access")],
+            [LayoutGrid, "Layout", () => setMenu("Meeting layout")],
+            [Settings2, "Device settings", () => setMenu("Device settings")],
+            [Info, "Meeting information", () => setMenu("Meeting information")],
+          ]}
+        />
       )}
       {menu === "Device settings" && (
         <Modal title={menu} onClose={close}>
@@ -149,19 +170,12 @@ export default function ControlBar({
           </fieldset>
         </Modal>
       )}
-      {menu === "Reactions" && (
-        <Palette close={close} send={r.sendReaction}/>
-      )}
+      {menu === "Reactions" && <Palette close={close} send={r.sendReaction} anchor={anchor} />}
       {menu === "Leave meeting?" && (
-        <Modal title={menu} onClose={close}>
-          <p>
-            Leaving disconnects your devices. Others can keep meeting.
-            {leave.host ? " Ending closes the room for everyone." : ""}
-          </p>
-          <button disabled={ending} onClick={close}>
-            Cancel
-          </button>
-          <button disabled={ending} onClick={leave.exit}>
+        <Popover className="leaveCard" label={menu} anchor={anchor} close={close}>
+          <h2>{menu}</h2>
+          <p>{leave.host ? "Others can keep meeting if you leave. Ending closes it for everyone." : "Others can keep meeting without you."}</p>
+          <button className="blue" disabled={ending} onClick={leave.exit}>
             Leave meeting
           </button>
           {leave.host && (
@@ -180,7 +194,10 @@ export default function ControlBar({
               {ending ? "Ending…" : "End meeting for everyone"}
             </button>
           )}
-        </Modal>
+          <button disabled={ending} onClick={close}>
+            Cancel
+          </button>
+        </Popover>
       )}
     </>
   );

@@ -4,6 +4,7 @@ import { useLoad } from "../../hooks/workspace";
 import { duration } from "../../utils";
 import Participants from "./SessionParticipantsTab";
 import Transcript from "./SessionsChatTab";
+import ParticipationTab from "./SessionParticipationTab";
 export default function SessionDetailModal({ id, onClose }) {
   const path = "/sessions/" + encodeURIComponent(id);
   const { data, error, retry } = useLoad(path),
@@ -16,7 +17,7 @@ export default function SessionDetailModal({ id, onClose }) {
       ) : (
         <>
           <div className="row flow">
-            {["Overview", "Participants", "Chat"].map((name) => (
+            {["Overview", "Participants", "Questions", "Chat"].map((name) => (
               <button
                 key={name}
                 className={tab === name ? "blue" : ""}
@@ -45,6 +46,7 @@ export default function SessionDetailModal({ id, onClose }) {
             </div>
           )}
           {tab === "Participants" && <Participants participants={m.participants} host={m.host} />}
+          {tab === "Questions" && <ParticipationTab path={path + "/participation"} />}
           <div hidden={tab !== "Chat"}>
             <Transcript initial={m} path={path} />
           </div>
