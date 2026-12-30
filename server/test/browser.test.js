@@ -22,6 +22,10 @@ async function meetingFor(title) {
   };
 }
 const flows = await import("./participationBrowser.js");
+test("one host approval survives guest refreshes but not an explicit leave", async t => {
+  const { meeting } = await api("meetings", "Asha", { title: "Refresh", access: { mode: "approval" } });
+  await flows.refreshFlow(t, { url, code: meeting.meetingId, approval: true });
+});
 test("questions in the browser", async (t) => flows.questionsFlow(t, await meetingFor("Project review")));
 test("plan and permissions in the browser", async (t) => flows.planFlow(t, await meetingFor("Project review")));
 test("review and history in the browser", async (t) => flows.reviewFlow(t, await meetingFor("Project review")));

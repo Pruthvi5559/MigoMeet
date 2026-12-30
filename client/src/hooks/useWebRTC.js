@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { subscribeRoster } from "./roomRoster";
 import { socket } from "../config/socket";
+import { saveResume } from "../lib/meetingResume";
 import toast from "react-hot-toast";
 
 function stopRoom(room) {
@@ -93,7 +94,12 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
     let isMounted = true;
     const handlers = {};
     let attempt=initial.attempt;
- handlers.key=key=>{attempt=key};
+    let resumeKey;
+    handlers.key = key => { attempt = resumeKey = key; };
+    const rememberForReload = () => {
+      if (initial.attempt && resumeKey) saveResume(roomId, user.id, resumeKey);
+    };
+    window.addEventListener("pagehide", rememberForReload);
  socket.on("resume-key",handlers.key);
 
     const release = () => {
@@ -327,6 +333,7 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
 
     return () => {
       isMounted = false;
+      window.removeEventListener("pagehide", rememberForReload);
       socket.off("refresh-session", handlers.refreshSession);
       socket.off("disconnect", release);
       release();

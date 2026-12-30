@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { clientServer } from "./browser.js";
 
 // Two people in a real browser: Asha hosts, Rahul is asked questions.
-async function twoPeople(t, { url: apiUrl, code }) {
+async function twoPeople(t, { url: apiUrl, code, approval }) {
   // Passkeys need a domain name, so this run uses localhost.
   const vite = await clientServer(apiUrl, "localhost");
   const browser = await chromium.launch({ channel: process.env.TEST_BROWSER || "msedge", headless: true });
@@ -44,6 +44,7 @@ async function twoPeople(t, { url: apiUrl, code }) {
     }
     await shot(page, "lobby-" + name);
     await page.getByRole("button", { name: button, exact: true }).click();
+    if (button === "Ask to join") await host.locator(".requestAlert").getByText("Admit", { exact: true }).click();
     await page.locator(".dock").waitFor();
     await page.waitForFunction(() => !!window.currentRoom && !document.querySelector(".banner"));
     return page;
@@ -59,7 +60,7 @@ async function twoPeople(t, { url: apiUrl, code }) {
     );
 
   const host = await join("Asha", { width: 1440, height: 900 }, "Join meeting");
-  const rahul = await join("Rahul", { width: 390, height: 844 }, "Join meeting");
+  const rahul = await join("Rahul", { width: 390, height: 844 }, approval ? "Ask to join" : "Join meeting");
   await host.getByText("People (2)").first().waitFor({ state: "attached" });
   const card = rahul.locator(".requestCard");
   const entry = host.locator(".entryRecord").first();
@@ -84,6 +85,31 @@ async function twoPeople(t, { url: apiUrl, code }) {
   };
   const tab = (page, name) => page.locator(".questions .segments").first().getByRole("button", { name, exact: true }).click();
   return { root, browser, host, rahul, card, entry, errors, button, shot, fits, ask, speak, write, tab };
+}
+
+export async function refreshFlow(t, room) {
+  const { host, rahul, button, errors } = await twoPeople(t, room);
+  for (let i = 0; i < 2; i++) {
+    await rahul.reload();
+    await rahul.waitForFunction(() => !!window.currentRoom && !document.querySelector(".banner"));
+    assert.equal(await rahul.evaluate(() => {
+      const local = window.currentRoom.localParticipant;
+      return !!(local.isMicrophoneEnabled || local.isCameraEnabled);
+    }), false);
+    await host.getByText("People (2)").first().waitFor({ state: "attached" });
+    assert.equal(await host.locator(".requestAlert").count(), 0);
+  }
+  await button(rahul, "Leave").click();
+  await button(rahul, "Leave meeting").click();
+  await rahul.getByText("You left the meeting").waitFor();
+  await rahul.reload();
+  await button(rahul, "Ask to join").waitFor();
+  await rahul.evaluate(code => {
+    sessionStorage.setItem("resume." + code + ".Rahul", JSON.stringify({key: crypto.randomUUID(), until: Date.now() - 1}));
+  }, room.code);
+  await rahul.reload();
+  await button(rahul, "Ask to join").waitFor();
+  assert.deepEqual(errors, []);
 }
 
 // Asking, answering, more time, chat matches and speech pick-up.

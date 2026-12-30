@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import { useLoad, useClock, usePreferences } from "../hooks/workspace";
 import { useChat } from "../hooks/useChat";
 import { useWebRTC } from "../hooks/useWebRTC";
+import { clearResume, readResume } from "../lib/meetingResume";
 import Navbar from "../components/Navbar";
 import Devices from "../components/Devices";
 import { Icon, Modal, Avatar, State } from "../components/UI";
@@ -103,6 +104,14 @@ export default function MeetingRoom() {
 
 export function Prejoin({ prefs, change, join, person, code, back, access, title, children }) {
   const [heading,setHeading]=useState("");
+  const [attempt] = useState(() =>
+    access && !access.locked && access.rejoin !== false && readResume(code, person.id)
+  );
+  useEffect(() => {
+    clearResume(code, person.id);
+    if (attempt) join({ attempt, audio: false, video: false });
+  }, [attempt, code, person.id, join]);
+  if (attempt) return <Loader text="Rejoining meeting…" />;
   return (
     <div className="prejoin screen">
       {children}
