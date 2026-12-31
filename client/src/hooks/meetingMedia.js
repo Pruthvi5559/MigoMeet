@@ -4,7 +4,9 @@ import { createRoom, video, RoomEvent, Track } from "livekit-client/core";
 export const sources = Track.Source;
 
 export function createMediaRoom(refreshRemote, refreshLocal, disconnected) {
-  const room = createRoom({ adaptiveStream: true, dynacast: true }, [video]);
+  // LiveKit's beforeunload disconnect can end the React call before pagehide,
+  // producing a deliberate Socket.IO leave. useWebRTC owns page teardown.
+  const room = createRoom({ adaptiveStream: true, dynacast: true, disconnectOnPageLeave: false }, [video]);
   for (const name of [
     "TrackSubscribed",
     "TrackUnsubscribed",

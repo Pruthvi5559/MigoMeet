@@ -175,9 +175,16 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
  const page=await messagePage(meetingDbId,null,true);
  socket.emit("chat-history",page.messages,page.nextBefore);return true;
  });
- ordered("join-room", async ({ roomId,attempt, audioEnabled = true, videoEnabled = true } = {}) => {
+ ordered("join-room", async ({ roomId,attempt, resuming = false, audioEnabled = true, videoEnabled = true } = {}) => {
             try {
-                const meetings = await sql`SELECT m.id, m.host_id, m.access_policy, m.status, u.plan FROM meetings m
+                const resumeOnly = resuming === true;
+                const credential = validKey(attempt) ? attempt : "";
+                const meetings = await sql`SELECT m.id, m.host_id, m.access_policy, m.status, u.plan,
+                    (${resumeOnly}::boolean AND EXISTS (
+                        SELECT 1 FROM meeting_seats WHERE room=m.meeting_id AND user_id=${socket.data.userId}
+                        AND resume_key=${credential} AND expires_at>clock_timestamp()
+                        AND NOT (peer ? 'removed')
+                    )) AS pending_release FROM meetings m
                     JOIN users u ON u.id = m.host_id WHERE m.meeting_id = ${roomId}`;
                 if (meetings.length === 0) {
                     socket.emit("meeting-ended", { message: "Meeting not found." });
@@ -196,6 +203,12 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                     return;
                 }
 
+                // Return before retrying so the old disconnect can run in this
+                // room's queue. Never evict a live seat on a new tab's claim.
+                if (meeting.pending_release && !meeting.access_policy.locked && meeting.access_policy.rejoin !== false) {
+                    socket.emit("resume-pending");
+                    return;
+                }
                 const authenticatedUser = await getClerkUser(socket.data.userId);
                 const roomParticipants = rooms.get(roomId) || new Map();
                 const hostPlan = meeting.plan || "free";
@@ -219,12 +232,12 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                     userId: socket.data.userId,
                     userName: authenticatedUser.name || "User",
                     isHost: meeting.host_id === socket.data.userId,
-                    audioEnabled: audioEnabled === true,
-                    videoEnabled: videoEnabled === true,
+                    audioEnabled: !resumeOnly && audioEnabled === true,
+                    videoEnabled: !resumeOnly && videoEnabled === true,
                     audioLocked: false,
                     videoLocked: false,
                     ...(listening !== undefined && {listen:listening}),
-                },maxParticipants,validKey(attempt)?attempt:"",key);
+                },maxParticipants,credential,key,resumeOnly);
                 if (!admission.peer) {
                     socket.emit("meeting-ended",{message:"Meeting capacity reached or admission closed."});
                     return;

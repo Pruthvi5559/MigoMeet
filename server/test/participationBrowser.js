@@ -88,23 +88,43 @@ async function twoPeople(t, { url: apiUrl, code, approval }) {
 }
 
 export async function refreshFlow(t, room) {
-  const { host, rahul, button, errors } = await twoPeople(t, room);
-  for (const mode of ["reload", "no-pagehide", "navigate"]) {
+  const { host, rahul, button, errors, write } = await twoPeople(t, room);
+  rahul.setDefaultTimeout(15000);
+  await write(rahul, "Before refresh");
+  await rahul.getByText("Before refresh", {exact:true}).first().waitFor();
+  await button(rahul, "Close chat").click();
+  await button(rahul, "More options").click();
+  await button(rahul, "Share").click();
+  await rahul.locator('video[data-source="screen"]').waitFor();
+  for (const mode of ["reload", "no-pagehide", "navigate", "both"]) {
     if (mode === "no-pagehide") await rahul.evaluate(() => {
       window.addEventListener("pagehide", event => event.stopImmediatePropagation(), { capture: true });
     });
-    if (mode === "navigate") await rahul.goto(rahul.url());
+    if (mode === "both") {
+      await Promise.all([host.reload(), rahul.reload()]);
+      await button(host, "Join meeting").click();
+    } else if (mode === "navigate") {
+      // Delay loading the auth fixture and the authenticated meeting lookup.
+      await rahul.route(/\/clerk\.js|\/api\/meetings\//, async route => {
+        await new Promise(resolve => setTimeout(resolve, 800));
+        await route.continue();
+      }, {times:2});
+      await rahul.goto(rahul.url());
+    }
     else await rahul.reload();
     await rahul.waitForSelector(".dock, .entry");
     assert.equal(await rahul.locator(".entry").count(), 0, mode + " returned to the lobby");
     await rahul.waitForFunction(() => !!window.currentRoom && !document.querySelector(".banner"));
     assert.equal(await rahul.evaluate(() => {
       const local = window.currentRoom.localParticipant;
-      return !!(local.isMicrophoneEnabled || local.isCameraEnabled);
+      return !!(local.isMicrophoneEnabled || local.isCameraEnabled || local.trackPublications.has("screen"));
     }), false);
     await host.getByText("People (2)").first().waitFor({ state: "attached" });
     assert.equal(await host.locator(".requestAlert").count(), 0);
   }
+  await button(rahul, "Toggle In-Meeting Chat").click();
+  await rahul.getByText("Before refresh", {exact:true}).first().waitFor();
+  await button(rahul, "Close chat").click();
   await button(rahul, "Leave").click();
   await button(rahul, "Leave meeting").click();
   await rahul.getByText("You left the meeting").waitFor();

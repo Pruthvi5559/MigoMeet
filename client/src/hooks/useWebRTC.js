@@ -33,7 +33,7 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
   const peers = useRef(new Map());
   const desired = useRef({ ...initial });
   const settings = useRef(preferences);
-  const [status, statusSet] = useState("Connecting");
+  const [status, statusSet] = useState(initial.resuming ? "Reconnecting to meeting" : "Connecting");
   const [quality, setQuality] = useState("unknown");
   const [speaking, speak] = useState(false);
   const [blocked, block] = useState(false);
@@ -104,10 +104,18 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
     };
     // Keep the tab's copy current even when the browser skips pagehide.
     // This never extends the server's 30-second disconnect window.
-    const refreshKey = initial.attempt && setInterval(rememberForReload, 15000);
+    const refreshKey = initial.attempt ? setInterval(rememberForReload, 15000) : undefined;
     const onPageHide = () => {
       leavingPage = true;
       rememberForReload();
+      // Release tracks without treating SDK teardown as an intentional Leave.
+      const room = roomRef.current;
+      roomRef.current = null;
+      room?.removeAllListeners();
+      if (room) stopRoom(room);
+      // Close the transport, not the namespace. Only transport loss can
+      // issue a one-time recovery grant on the server.
+      socket.io.engine?.close();
     };
     window.addEventListener("pagehide", onPageHide);
  socket.on("resume-key",handlers.key);
@@ -137,13 +145,13 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
       setRaisedHands([]);
     };
     const connectToLiveKit = async ({ url, token }) => {
-      if (!isMounted || !url || !token || roomRef.current) return;
+      if (!isMounted || leavingPage || !url || !token || roomRef.current) return;
       const connection = socket.id;
       let room;
       const active = () => isMounted && socket.id === connection && room === roomRef.current;
       try {
         const adapter = await import("./meetingMedia");
-        if (!isMounted || !socket.connected || connection !== socket.id || roomRef.current) return;
+        if (!isMounted || leavingPage || !socket.connected || connection !== socket.id || roomRef.current) return;
         media.current = adapter;
         room = adapter.createMediaRoom(refreshRemoteUsers, refreshLocalTracks, () => {
           if (!active()) return;
@@ -209,7 +217,7 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
         socket.emit("toggle-audio", { roomId, audioEnabled: room.localParticipant.isMicrophoneEnabled });
         socket.emit("toggle-video", { roomId, videoEnabled: room.localParticipant.isCameraEnabled });
       } catch {
-        if (active() || (!room && isMounted && connection === socket.id)) {
+        if (!leavingPage && (active() || (!room && isMounted && connection === socket.id))) {
           release();
 
           onMeetingEnded?.("Media connection failed.");
@@ -311,12 +319,28 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
     };
     socket.on("connect_error", handlers.connectError);
 
-    handlers.joinRoom = () =>
-      socket.emit("join-room", {attempt,
-        roomId,
-        audioEnabled: desired.current.audio,
-        videoEnabled: desired.current.video,
-      });
+    let retryTimer, retries;
+    const sendJoin = () => {
+      if (!isMounted || leavingPage || !socket.connected) return;
+      const resuming = Boolean(initial.resuming || (initial.attempt && resumeKey));
+      if (resuming) {
+        desired.current.audio = desired.current.video = false;
+        statusSet("Reconnecting to meeting");
+      }
+      socket.emit("join-room", { attempt, roomId, resuming,
+        audioEnabled: desired.current.audio, videoEnabled: desired.current.video });
+    };
+    handlers.joinRoom = () => {
+      clearTimeout(retryTimer);
+      retries = 0;
+      sendJoin();
+    };
+    handlers.pending = () => {
+      // The old socket may still occupy the seat. Don't make a new request.
+      if (retries >= 8) return onMeetingEnded?.("Could not confirm admission. Please try again.");
+      retryTimer = setTimeout(sendJoin, Math.min(250 * 2 ** retries++, 3000));
+    };
+    socket.on("resume-pending", handlers.pending);
     handlers.refreshSession = (reply) => {
       getToken({ skipCache: true })
         .then((token) => reply(token))
@@ -343,6 +367,8 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
 
     return () => {
       isMounted = false;
+      clearTimeout(retryTimer);
+      socket.off("resume-pending", handlers.pending);
       window.removeEventListener("pagehide", onPageHide);
       clearInterval(refreshKey);
       if (!leavingPage) clearResume(roomId, user.id);

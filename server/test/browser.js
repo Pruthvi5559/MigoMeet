@@ -6,16 +6,18 @@ import { createServer } from "../../client/node_modules/vite/dist/node/index.js"
 const path = (value) => fileURLToPath(new URL(value, import.meta.url));
 
 // The real client with fixture sign-in and media, proxied to the test API.
-export async function clientServer(apiUrl, host = "127.0.0.1") {
+export async function clientServer(apiUrl, host = "127.0.0.1", realMedia = false) {
   const vite = await createServer({
     root: path("../../client/"),
     envDir: false,
-    resolve: { alias: { "@clerk/react": path("./clerk.js"), "livekit-client/core": path("./media.js") } },
+    ...(realMedia && { cacheDir: "node_modules/.vite-livekit" }),
+    resolve: { alias: { "@clerk/react": path("./clerk.js"), ...(!realMedia && { "livekit-client/core": path("./media.js") }) } },
     define: {
       "import.meta.env.VITE_CLERK_PUBLISHABLE_KEY": JSON.stringify("fixture"),
       "import.meta.env.VITE_BASE_URL": JSON.stringify(""),
     },
     server: {
+      ...(realMedia && { hmr: false, watch: null, forwardConsole: false }),
       host,
       port: 0,
       fs: { allow: [path("../../client/"), path("./")] },

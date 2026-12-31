@@ -89,7 +89,18 @@ test("free capacity, host departure and rejoin", async (t) => {
   const owner = peer(t, "owner", roomId);
   await event(owner, "livekit-token");
   const clients = Array.from({ length: 9 }, (_, i) => peer(t, "p" + i, roomId));
+  const key = event(clients[1], "resume-key");
   await Promise.all(clients.map((c) => event(c, "livekit-token")));
+  clients[1].io.reconnection(false);
+  const released = event(owner, "user-left");
+  clients[1].io.engine.close();
+  await released;
+  const resumed = connect(url, { auth: { token: "p1" }, transports: ["websocket"], forceNew: true });
+  t.after(() => resumed.disconnect());
+  await event(resumed, "connect");
+  const admitted = event(resumed, "livekit-token");
+  resumed.emit("join-room", {roomId, attempt: await key, resuming: true});
+  await admitted;
   assert.match((await event(peer(t, "extra", roomId), "meeting-ended")).message, /capacity/);
   assert.match((await api("meetings/" + roomId, "extra")).meeting.blocked, /capacity/);
   const left = event(clients[0], "user-left");
@@ -436,6 +447,76 @@ test("approved guest can recover from transport loss only once", async t => {
   recovered.disconnect();
   await done;
   await event(peer(t,guestName,roomId,url,next),"meeting-ended");
+});
+
+test("reload waits for seat release and respects moderation, identity, policy and expiry", async t => {
+  const {meeting:{meetingId:roomId}} = await api("meetings","reloadHost",{});
+  const host = peer(t,"reloadHost",roomId);
+  await event(host,"livekit-token");
+  const rpc = data => host.timeout(5000).emitWithAck("admission-update",{roomId, ...data});
+  const settings = patch => rpc({action:"settings", ids:[], patch});
+  const attempt = crypto.randomUUID();
+  const user = "reloadVisitor";
+  await api("meetings/"+roomId+"/waiting",user,{action:"request",attempt});
+  const {requests} = await host.timeout(5000).emitWithAck("admission-list",{roomId});
+  await rpc({action:"admit",ids:requests.map(row=>row.id)});
+  const guest = peer(t,user,roomId,url,attempt);
+  guest.io.reconnection(false);
+  const [key] = await Promise.all([event(guest,"resume-key"),event(guest,"livekit-token")]);
+  const moderate = (client,action) => host.timeout(5000).emitWithAck("moderate-participant",{
+    roomId, targetSocketId:client.id, action
+  });
+  await moderate(guest,"mute-audio");
+  const other = await secondServer(t);
+  const resume = async (token,credential,expected) => {
+    const client = connect(other.url,{auth:{token},forceNew:true,transports:["websocket"],reconnection:false});
+    t.after(()=>client.disconnect());
+    await event(client,"connect");
+    const result = event(client,expected);
+    client.emit("join-room",{roomId,attempt:credential,resuming:true});
+    await result;
+    return client;
+  };
+  const pending = await resume(user,key,"resume-pending");
+  const seats = () => sql`SELECT peer FROM meeting_seats WHERE room=${roomId} AND user_id=${user}`;
+  assert.equal((await seats()).length,1);
+  const left = event(host,"user-left");
+  guest.io.engine.close();
+  await left;
+  await resume("otherVisitor",key,"meeting-ended");
+  await resume(user,crypto.randomUUID(),"meeting-ended");
+  await settings({locked:true});
+  await resume(user,key,"meeting-ended");
+  await settings({locked:false,rejoin:false});
+  await resume(user,key,"meeting-ended");
+  await settings({rejoin:true});
+  const next = event(pending,"resume-key");
+  const connected = event(pending,"livekit-token");
+  pending.emit("join-room",{roomId,attempt:key,resuming:true,audioEnabled:true,videoEnabled:true});
+  const rotated = await next;
+  await connected;
+  assert.ok(rotated !== key);
+  const [seat] = await seats();
+  assert.equal(seat.peer.audioLocked,true);
+  assert.equal(seat.peer.audioEnabled,false);
+  assert.equal(seat.peer.videoEnabled,false);
+  await resume(user,key,"meeting-ended");
+  assert.equal((await seats()).length,1);
+  const gone = event(host,"user-left");
+  pending.io.engine.close();
+  await gone;
+  await sql`UPDATE meeting_requests SET expires_at=now()-interval '1 second' WHERE room=${roomId} AND state='resume'`;
+  await resume(user,rotated,"meeting-ended");
+  await settings({mode:"open"});
+  await resume(user,rotated,"meeting-ended");
+  const returning = peer(t,user,roomId);
+  const removedKey = await event(returning,"resume-key");
+  await moderate(returning,"remove-participant");
+  await resume(user,removedKey,"meeting-ended");
+  const ended = event(host,"meeting-ended");
+  host.emit("end-meeting",{roomId});
+  await ended;
+  await resume(user,removedKey,"meeting-ended");
 });
 
 test("a question is delivered, answered and visible only to the host and that person", async (t) => {

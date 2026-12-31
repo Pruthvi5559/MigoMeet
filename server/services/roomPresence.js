@@ -4,7 +4,7 @@ import {sql} from "../config/db.js";
 // READ COMMITTED statement so contenders see the previous writer's commit.
 const lock = room => sql`SELECT id FROM meetings WHERE meeting_id=${room} FOR UPDATE`;
 
-export async function admit(owner,room,peer,capacity,attempt="",resumeKey=null) {
+export async function admit(owner,room,peer,capacity,attempt="",resumeKey=null,resumeOnly=false) {
     const {socketId,userId,userName} = peer;
     const [,inserted,,,roster] = await sql.transaction([
         lock(room),
@@ -27,7 +27,7 @@ export async function admit(owner,room,peer,capacity,attempt="",resumeKey=null) 
  m.access_policy->>'locked' IS DISTINCT FROM 'true' AND (
  EXISTS(SELECT 1 FROM meeting_requests WHERE room=m.meeting_id AND user_id=u.id AND attempt=${attempt}
  AND state='resume' AND expires_at>clock_timestamp() AND m.access_policy->>'rejoin' IS DISTINCT FROM 'false')
- OR ((m.access_policy->>'before'='true' OR EXISTS(SELECT 1 FROM meeting_seats WHERE room=m.meeting_id AND user_id=m.host_id AND expires_at>clock_timestamp()))
+ OR (NOT ${resumeOnly}::boolean AND (m.access_policy->>'before'='true' OR EXISTS(SELECT 1 FROM meeting_seats WHERE room=m.meeting_id AND user_id=m.host_id AND expires_at>clock_timestamp()))
  AND (m.access_policy->>'mode'='open' OR EXISTS(SELECT 1 FROM meeting_requests WHERE room=m.meeting_id AND user_id=u.id AND attempt=${attempt}
  AND state='approved' AND expires_at>clock_timestamp()))))))
  AND

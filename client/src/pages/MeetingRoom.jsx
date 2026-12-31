@@ -108,10 +108,11 @@ export function Prejoin({ prefs, change, join, person, code, back, access, title
     access && !access.locked && access.rejoin !== false && readResume(code, person.id)
   );
   useEffect(() => {
-    clearResume(code, person.id);
-    if (attempt) join({ attempt, audio: false, video: false });
+    // Keep the key until admission rotates it or the attempt definitively ends.
+    if (attempt) join({ attempt, resuming: true, audio: false, video: false });
+    else clearResume(code, person.id);
   }, [attempt, code, person.id, join]);
-  if (attempt) return <Loader text="Rejoining meeting…" />;
+  if (attempt) return <Loader text="Reconnecting to meeting…" />;
   return (
     <div className="prejoin screen">
       {children}
