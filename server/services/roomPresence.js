@@ -23,8 +23,8 @@ export async function admit(owner,room,peer,capacity,attempt="",resumeKey=null,r
             ) p ON true
             WHERE m.meeting_id=${room} AND m.status='active' AND u.deleted_at IS NULL
               AND p.removed_at IS NULL
- AND (u.id=m.host_id OR (
- m.access_policy->>'locked' IS DISTINCT FROM 'true' AND (
+ AND ((u.id=m.host_id AND NOT ${resumeOnly}::boolean) OR (
+ (u.id=m.host_id OR m.access_policy->>'locked' IS DISTINCT FROM 'true') AND (
  EXISTS(SELECT 1 FROM meeting_requests WHERE room=m.meeting_id AND user_id=u.id AND attempt=${attempt}
  AND state='resume' AND expires_at>clock_timestamp() AND m.access_policy->>'rejoin' IS DISTINCT FROM 'false')
  OR (NOT ${resumeOnly}::boolean AND (m.access_policy->>'before'='true' OR EXISTS(SELECT 1 FROM meeting_seats WHERE room=m.meeting_id AND user_id=m.host_id AND expires_at>clock_timestamp()))

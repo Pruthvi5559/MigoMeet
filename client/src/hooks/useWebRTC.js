@@ -96,7 +96,8 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
     let attempt=initial.attempt;
     let resumeKey, leavingPage = false;
     const rememberForReload = () => {
-      if (initial.attempt && resumeKey) saveResume(roomId, user.id, resumeKey);
+      // Hosts enter directly, without an initial admission request.
+      if (resumeKey) saveResume(roomId, user.id, resumeKey);
     };
     handlers.key = key => {
       attempt = resumeKey = key;
@@ -104,7 +105,7 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
     };
     // Keep the tab's copy current even when the browser skips pagehide.
     // This never extends the server's 30-second disconnect window.
-    const refreshKey = initial.attempt ? setInterval(rememberForReload, 15000) : undefined;
+    const refreshKey = setInterval(rememberForReload, 15000);
     const onPageHide = () => {
       leavingPage = true;
       rememberForReload();
@@ -322,7 +323,7 @@ export const useWebRTC = (roomId, user, onMeetingEnded, initial, getToken, prefe
     let retryTimer, retries;
     const sendJoin = () => {
       if (!isMounted || leavingPage || !socket.connected) return;
-      const resuming = Boolean(initial.resuming || (initial.attempt && resumeKey));
+      const resuming = Boolean(initial.resuming || resumeKey);
       if (resuming) {
         desired.current.audio = desired.current.video = false;
         statusSet("Reconnecting to meeting");

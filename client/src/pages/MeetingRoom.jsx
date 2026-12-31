@@ -96,16 +96,16 @@ export default function MeetingRoom() {
     );
   if (initial) return <Call {...{ meeting, initial, prefs, change, finish }} user={person} />;
   return (
-    <Prejoin access={meeting.host.id===person.id?null:meeting.access} {...{ prefs, change, join, person, code, back }} title={meeting.title}>
+    <Prejoin host={meeting.host.id === person.id} access={meeting.access} {...{ prefs, change, join, person, code, back }} title={meeting.title}>
       <Navbar simple />
     </Prejoin>
   );
 }
 
-export function Prejoin({ prefs, change, join, person, code, back, access, title, children }) {
+export function Prejoin({ prefs, change, join, person, code, back, host, access, title, children }) {
   const [heading,setHeading]=useState("");
   const [attempt] = useState(() =>
-    access && !access.locked && access.rejoin !== false && readResume(code, person.id)
+    (host || !access.locked) && access.rejoin !== false && readResume(code, person.id)
   );
   useEffect(() => {
     // Keep the key until admission rotates it or the attempt definitively ends.
@@ -117,7 +117,7 @@ export function Prejoin({ prefs, change, join, person, code, back, access, title
     <div className="prejoin screen">
       {children}
       <main className="lobbyStage">
-        <Devices {...{ prefs, change, join, back, access, code, person,setHeading }} name={person.name} image={person.image}>
+        <Devices access={host ? null : access} {...{ prefs, change, join, back, code, person,setHeading }} name={person.name} image={person.image}>
           <h1>{heading||"Ready to join?"}</h1>
           <div className="meetingSummary">
             <h2 title={title}>{title}</h2>

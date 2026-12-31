@@ -89,6 +89,7 @@ async function twoPeople(t, { url: apiUrl, code, approval }) {
 
 export async function refreshFlow(t, room) {
   const { host, rahul, button, errors, write } = await twoPeople(t, room);
+  host.setDefaultTimeout(15000);
   rahul.setDefaultTimeout(15000);
   await write(rahul, "Before refresh");
   await rahul.getByText("Before refresh", {exact:true}).first().waitFor();
@@ -102,7 +103,9 @@ export async function refreshFlow(t, room) {
     });
     if (mode === "both") {
       await Promise.all([host.reload(), rahul.reload()]);
-      await button(host, "Join meeting").click();
+      await host.waitForFunction(() => !!window.currentRoom && !document.querySelector(".banner"));
+      await button(host, "Unmute Microphone").waitFor();
+      await button(host, "Turn On Camera").waitFor();
     } else if (mode === "navigate") {
       // Delay loading the auth fixture and the authenticated meeting lookup.
       await rahul.route(/\/clerk\.js|\/api\/meetings\//, async route => {
@@ -130,6 +133,11 @@ export async function refreshFlow(t, room) {
   await rahul.getByText("You left the meeting").waitFor();
   await rahul.reload();
   await button(rahul, "Ask to join").waitFor();
+  await button(host, "Leave").click();
+  await button(host, "Leave meeting").click();
+  await host.getByText("You left the meeting").waitFor();
+  await host.reload();
+  await button(host, "Join meeting").waitFor();
   await rahul.evaluate(code => {
     sessionStorage.setItem("resume." + code + ".Rahul", JSON.stringify({key: crypto.randomUUID(), until: Date.now() - 1}));
   }, room.code);

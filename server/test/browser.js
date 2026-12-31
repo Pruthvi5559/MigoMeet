@@ -266,8 +266,7 @@ export async function browserFlow(t, apiUrl, seedHistory, addPeers) {
   await page.getByText("Camera Off", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Mute Microphone", exact: true }).waitFor();
   await page.reload();
-  await verifyCameraDenial();
-  await button("Join meeting").click();
+  await button("Unmute Microphone").waitFor();
   await page.getByText("Camera Off", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Toggle In-Meeting Chat", exact: true }).click();
   await page.getByText("Persist 👋", { exact: true }).waitFor();
@@ -278,10 +277,8 @@ export async function browserFlow(t, apiUrl, seedHistory, addPeers) {
   assert.equal(new URL(page.url()).searchParams.get("redirect_url"), "/meeting/" + code);
   await page.evaluate(() => delete sessionStorage.signedOut);
   await page.reload();
-  await verifyCameraDenial();
-  await button("Join meeting").click();
+  await button("Unmute Microphone").waitFor();
   await page.getByText("Camera Off", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Mute Microphone", exact: true }).waitFor();
   await button("Leave").click();
   await button("End meeting for everyone").click();
   await page.getByText(/ended by the host/).waitFor();

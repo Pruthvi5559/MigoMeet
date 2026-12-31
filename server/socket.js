@@ -205,7 +205,8 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
 
                 // Return before retrying so the old disconnect can run in this
                 // room's queue. Never evict a live seat on a new tab's claim.
-                if (meeting.pending_release && !meeting.access_policy.locked && meeting.access_policy.rejoin !== false) {
+                const isHost = meeting.host_id === socket.data.userId;
+                if (meeting.pending_release && (isHost || !meeting.access_policy.locked) && meeting.access_policy.rejoin !== false) {
                     socket.emit("resume-pending");
                     return;
                 }
@@ -231,7 +232,7 @@ export function setupSocketIO(io, { allowedOrigins = [] } = {}) {
                     socketId: socket.id,
                     userId: socket.data.userId,
                     userName: authenticatedUser.name || "User",
-                    isHost: meeting.host_id === socket.data.userId,
+                    isHost,
                     audioEnabled: !resumeOnly && audioEnabled === true,
                     videoEnabled: !resumeOnly && videoEnabled === true,
                     audioLocked: false,

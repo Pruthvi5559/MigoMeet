@@ -51,10 +51,29 @@ test("Chrome reload with LiveKit page teardown", { skip: !process.env.TEST_LIVEK
     await page.locator(".banner").waitFor({state:"detached"});
   };
   await connected(host);
+  const refreshHost = async () => {
+    await host.reload();
+    await host.waitForSelector(".dock, .prejoin");
+    assert.equal(await host.locator(".prejoin").count(), 0, "host returned to lobby");
+    await connected(host);
+    for (const name of ["Unmute Microphone", "Turn On Camera"])
+      await host.getByRole("button", {name, exact:true}).waitFor();
+    await host.getByRole("button", {name:"Questions and decisions", exact:true}).click();
+    await host.getByRole("button", {name:"Ask someone", exact:true}).waitFor();
+    await host.getByRole("button", {name:"Questions and decisions", exact:true}).click();
+    const seats = await sql`SELECT peer FROM meeting_seats WHERE room=${meeting.meetingId} AND user_id='host'`;
+    assert.equal(seats.length, 1);
+    assert.equal(seats[0].peer.isHost, true);
+  };
+  await refreshHost();
   const guest = await lobby("guest");
   await guest.getByRole("button",{name:"Ask to join"}).click();
   await host.locator(".requestAlert").getByText("Admit", {exact:true}).click();
   await connected(guest);
+  const hostSession = await host.context().newCDPSession(host);
+  await hostSession.send("Network.setCacheDisabled", {cacheDisabled:true});
+  await refreshHost();
+  assert.equal((await service.listParticipants(meeting.meetingId)).length, 2);
   for (const name of ["Unmute Microphone", "Turn On Camera"]) {
     const control = guest.getByRole("button", {name, exact:true});
     if (await control.isVisible()) await control.click();
@@ -96,4 +115,8 @@ test("Chrome reload with LiveKit page teardown", { skip: !process.env.TEST_LIVEK
   assert.ok(reasons.includes("transport close"));
   assert.ok(!reasons.includes("client namespace disconnect"));
   assert.equal((await sql`SELECT id FROM meeting_participants WHERE meeting_id=${meeting.id} AND user_id='guest'`).length, 1);
+  assert.equal((await sql`SELECT id FROM meeting_participants WHERE meeting_id=${meeting.id} AND user_id='host'`).length, 1);
+  await host.getByRole("button", {name:"Leave", exact:true}).click();
+  await host.getByRole("button", {name:"End meeting for everyone", exact:true}).click();
+  await guest.getByText(/ended by the host/).waitFor();
 });

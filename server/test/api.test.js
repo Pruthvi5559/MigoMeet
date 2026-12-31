@@ -449,6 +449,57 @@ test("approved guest can recover from transport loss only once", async t => {
   await event(peer(t,guestName,roomId,url,next),"meeting-ended");
 });
 
+test("only the authenticated host resumes a locked room and retains moderation", async t => {
+  const owner = "refreshOwner";
+  const {meeting:{meetingId:roomId}} = await api("meetings",owner,{access:{mode:"open"}});
+  const host = peer(t,owner,roomId);
+  host.io.reconnection(false);
+  const [key] = await Promise.all([event(host,"resume-key"), event(host,"livekit-token")]);
+  const guest = peer(t,"refreshObserver",roomId);
+  await event(guest,"livekit-token");
+  const settings = (client,patch) => client.timeout(5000).emitWithAck("admission-update",{
+    roomId, action:"settings", ids:[], patch
+  });
+  assert.equal((await settings(host,{locked:true})).policy.locked,true);
+  const socketFor = async token => {
+    const client = connect(url,{auth:{token},transports:["websocket"],forceNew:true,reconnection:false});
+    t.after(()=>client.disconnect());
+    await event(client,"connect");
+    return client;
+  };
+  const resume = (client,attempt) => client.emit("join-room",{roomId,attempt,resuming:true});
+  const reject = async (user,attempt) => {
+    const client = await socketFor(user);
+    const denied = event(client,"meeting-ended");
+    resume(client,attempt);
+    await denied;
+  };
+  const restored = await socketFor(owner);
+  const pending = event(restored,"resume-pending");
+  resume(restored,key);
+  await pending;
+  const left = event(guest,"user-left");
+  host.io.engine.close();
+  await left;
+  await reject("refreshObserver",key);
+  await reject(owner,crypto.randomUUID());
+  const joined = Promise.all([event(restored,"resume-key"),event(restored,"livekit-token")]);
+  resume(restored,key);
+  const [next] = await joined;
+  assert.ok(next !== key);
+  await reject(owner,key);
+  assert.equal((await settings(restored,{locked:false})).policy.locked,false);
+  for (const action of ["mute-audio","disable-video","allow-audio","allow-video","remove-participant"]) {
+    assert.equal(await restored.timeout(5000).emitWithAck("moderate-participant", {
+      roomId, targetSocketId:guest.id, action
+    }),true);
+  }
+  const ended = event(restored,"meeting-ended");
+  restored.emit("end-meeting",{roomId});
+  await ended;
+  await reject(owner,next);
+});
+
 test("reload waits for seat release and respects moderation, identity, policy and expiry", async t => {
   const {meeting:{meetingId:roomId}} = await api("meetings","reloadHost",{});
   const host = peer(t,"reloadHost",roomId);
